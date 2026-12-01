@@ -61,7 +61,9 @@ void show_result(const struct game *g, enum result r, long err_ms, enum pitch p)
 	hw_led(m);
 	hw_lcd(l1, l2);
 
-	/* TODO(C): 결과에 맞는 효과음 hw_buzzer_play(BB_BUZ_*) */
+	/* TODO(C): 결과에 맞는 효과음 hw_buzzer_play(BB_BUZ_*)
+	 *  스트라이크류·파울 → BB_BUZ_STRIKE, 아웃 → BB_BUZ_OUT,
+	 *  안타~3루타 → BB_BUZ_HIT, 홈런 → BB_BUZ_HOMER */
 }
 
 void show_game_over(const struct game *g)

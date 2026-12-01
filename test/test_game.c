@@ -3,6 +3,8 @@
  *
  *   cd app && make test
  *
+ * 확장판: 판정(어떤 타구가 되는지)은 test_sim.c가, 여기는 카운트·진루·점수만 본다.
+ *
  * 판정·진루를 구현하기 전에는 실패가 나오는 게 정상이다.
  * 사례를 계속 추가하면서 전부 통과하게 만든다.
  */
@@ -16,14 +18,18 @@ static int fails, total;
 	if (!(cond)) { fails++; printf("FAIL: %s\n", msg); } \
 } while (0)
 
-static void test_judge(void)
+static void test_foul(void)
 {
-	CHECK(judge(PITCH_FAST, 0, 5) == R_HOMER, "오차 0, 풀스윙 → 홈런");
-	CHECK(judge(PITCH_FAST, -20, 2) == R_DOUBLE, "오차 -20, 컨택 → 2루타");
-	CHECK(judge(PITCH_FAST, 70, 1) == R_SINGLE, "오차 70, 컨택 → 안타");
-	CHECK(judge(PITCH_FAST, 100, 4) == R_OUT_FLY, "오차 100, 풀스윙 → 뜬공");
-	CHECK(judge(PITCH_FAST, 150, 1) == R_OUT_GROUND, "오차 150, 컨택 → 땅볼");
-	CHECK(judge(PITCH_CURVE, -250, 1) == R_WHIFF, "오차 -250 → 헛스윙");
+	struct game g;
+
+	game_init(&g, 1);
+	apply(&g, R_FOUL);
+	apply(&g, R_FOUL);
+	CHECK(g.strikes == 2 && g.outs == 0, "파울 2개 → 2스트라이크");
+	apply(&g, R_FOUL);
+	CHECK(g.strikes == 2 && g.outs == 0, "2스트라이크 뒤 파울 → 카운트 유지");
+	apply(&g, R_WHIFF);
+	CHECK(g.outs == 1 && g.strikes == 0, "그다음 헛스윙 → 삼진");
 }
 
 static void test_runs(void)
@@ -64,7 +70,7 @@ static void test_count(void)
 
 int main(void)
 {
-	test_judge();
+	test_foul();
 	test_runs();
 	test_count();
 	printf("%d/%d passed\n", total - fails, total);

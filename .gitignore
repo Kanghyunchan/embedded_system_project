@@ -15,6 +15,11 @@ modules.order
 # 응용·테스트 바이너리
 app/baseball
 app/test_game
+app/test_sim
+test/test_latency
+stadium/stadium
+stadium/fake_game
+*.csv
 test/test_button
 test/test_buzzer
 test/test_encoder

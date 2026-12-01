@@ -157,7 +157,9 @@ static int __init bb_button_init(void)
 	}
 
 	BB_HRTIMER_INIT(&tmr, btn_tick);
-	hrtimer_start(&tmr, ns_to_ktime(SAMPLE_NS), HRTIMER_MODE_REL);
+	/* PINNED: insmod를 실행한 코어(scripts/load.sh가 코어 0으로 고정)에 붙는다.
+	 * 타이머는 여기서만 시작한다. read/ioctl에서 다시 걸면 호출한 코어로 옮겨 간다. */
+	hrtimer_start(&tmr, ns_to_ktime(SAMPLE_NS), HRTIMER_MODE_REL_PINNED);
 
 	pr_info(DEV_NAME ": loaded (GPIO %d, %d)\n", PIN_BTN_FAST, PIN_BTN_CURVE);
 	return 0;

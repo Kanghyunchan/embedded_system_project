@@ -1,5 +1,5 @@
 /*
- * hw.c - 장치 파일 래퍼                                     담당: C
+ * hw.c - 장치 파일 래퍼                                     담당: A
  */
 #include <errno.h>
 #include <fcntl.h>

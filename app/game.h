@@ -15,6 +15,7 @@ enum result {
 	R_LOOKING,	/* 부저 후 1.2초 안에 안 돌림 → 루킹 스트라이크 */
 	R_EARLY,	/* 부저 전에 돌림 → 헛스윙 스트라이크 */
 	R_WHIFF,	/* 오차 200ms 초과 → 헛스윙 스트라이크 */
+	R_FOUL,		/* 방향 45° 초과 → 2스트라이크 전이면 +1, 이후 유지 */
 	R_OUT_GROUND,
 	R_OUT_FLY,
 	R_SINGLE,
@@ -51,11 +52,15 @@ void game_init(struct game *g, int innings);
 /* 스윗스팟 (ms) */
 int sweet_spot_ms(enum pitch p);
 
+struct hit;	/* sim.h */
+
 /*
- * 판정. err_ms = (t1 - t0) - 스윗스팟, clicks = 150ms 창 안의 클릭 수.
+ * 판정 (확장판: 판정표 대신 물리 엔진). sim_swing()을 부르고 out->r을 돌려준다.
+ * err_ms = (t1 - t0) - 스윗스팟, clicks = 150ms 창 안의 클릭 수, seed = 잡음용.
+ * out에는 렌더러로 보낼 궤적까지 채워진다.
  * R_LOOKING, R_EARLY는 호출 전에 응용이 걸러낸다.
  */
-enum result judge(enum pitch p, long err_ms, unsigned clicks);
+enum result judge(enum pitch p, long err_ms, unsigned clicks, unsigned seed, struct hit *out);
 
 /* 카운트·진루·득점 갱신 */
 enum flow apply(struct game *g, enum result r);

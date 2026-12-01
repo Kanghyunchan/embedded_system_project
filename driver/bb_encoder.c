@@ -7,8 +7,15 @@
  *   poll()  : READY면 POLLIN. 응용은 poll(fd, 1, 1350)으로 루킹 스트라이크를 판정
  *   ioctl() : ENC_FLUSH - IDLE로 되돌리고 쌓인 펄스 버리기
  *
+ *           ENC_GET_STATS / ENC_RESET_STATS - 타이머 호출 간격 통계 (실험 2)
+ *
  * 동작: hrtimer 0.5ms 주기로 A/B를 읽어 쿼드러처 디코딩.
  *       IDLE --첫 유효 전이--> CAPTURE --150ms 후--> READY --read/FLUSH--> IDLE
+ *
+ * 테스트 모드 (실험 1): sudo insmod bb_encoder.ko test_pin=16
+ *   GPIO 16(부저 핀과 1kΩ으로 연결)의 상승 엣지를 같은 타이머로 감지해
+ *   t_first에 찍고, 150ms 창 없이 바로 READY로 만든다(clicks = 0).
+ *   응용은 평소처럼 poll/read 하면 된다. 핀 모드는 init에서만 설정한다.
  */
 #include <linux/module.h>
 #include <linux/fs.h>
@@ -21,6 +28,8 @@
 #include <linux/hrtimer.h>
 #include <linux/ktime.h>
 #include <linux/timekeeping.h>
+#include <linux/string.h>
+#include <linux/moduleparam.h>
 
 #include "bb_gpio.h"
 #include "bb_pins.h"
@@ -29,6 +38,10 @@
 
 #define DEV_NAME	"bb_encoder"
 #define SAMPLE_NS	(500 * NSEC_PER_USEC)
+
+static int test_pin = -1;
+module_param(test_pin, int, 0444);
+MODULE_PARM_DESC(test_pin, "실험 1용 루프백 입력 핀 (BCM), -1 = 끔");
 
 /*
  * (prev << 2 | cur) → -1, 0, +1
@@ -62,6 +75,10 @@ static DECLARE_WAIT_QUEUE_HEAD(wq);
 static DEFINE_SPINLOCK(lock);
 static struct hrtimer tmr;
 
+static struct enc_stats stats;	/* 실험 2: 콜백 호출 간격 */
+static u64 last_tick __maybe_unused;
+static int test_prev __maybe_unused;	/* 테스트 모드: 직전 GPIO 16 값 */
+
 static inline u8 read_ab(void)
 {
 	return (bb_lev(base, PIN_ENC_CLK) << 1) | bb_lev(base, PIN_ENC_DT);
@@ -76,6 +93,15 @@ static enum hrtimer_restart enc_tick(struct hrtimer *t)
 	 *  CAPTURE : acc += d, |acc| == 4 마다 clicks++, dir 기록, acc = 0
 	 *            now >= t_end 이면 (|acc| >= 2 남아 있으면 clicks++) READY, wake_up_interruptible(&wq)
 	 *  READY   : 무시 (한 투구에 스윙 하나)
+	 *
+	 * TODO(B): 실험 2 통계 - 맨 앞에서 now = ktime_get_ns(),
+	 *  last_tick != 0 이면 dt = now - last_tick 으로 stats.n++, sum_ns += dt,
+	 *  min_ns/max_ns 갱신. last_tick = now.
+	 *
+	 * TODO(B): 테스트 모드 (test_pin >= 0) - 쿼드러처 대신
+	 *  v = bb_lev(base, test_pin); test_prev == 0 && v == 1 이고 st == IDLE 이면
+	 *  t_first = now, clicks = 0, dir = 0, st = READY, wake_up_interruptible(&wq).
+	 *  test_prev = v.
 	 */
 
 	hrtimer_forward_now(t, ns_to_ktime(SAMPLE_NS));
@@ -135,6 +161,23 @@ static long enc_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 		e.prev = read_ab();
 		spin_unlock_irqrestore(&lock, flags);
 		return 0;
+	case ENC_GET_STATS: {
+		struct enc_stats s;
+
+		spin_lock_irqsave(&lock, flags);
+		s = stats;
+		spin_unlock_irqrestore(&lock, flags);
+		if (copy_to_user((void __user *)arg, &s, sizeof(s)))
+			return -EFAULT;
+		return 0;
+	}
+	case ENC_RESET_STATS:
+		spin_lock_irqsave(&lock, flags);
+		memset(&stats, 0, sizeof(stats));
+		stats.min_ns = U64_MAX;
+		last_tick = 0;
+		spin_unlock_irqrestore(&lock, flags);
+		return 0;
 	default:
 		return -ENOTTY;
 	}
@@ -163,6 +206,14 @@ static int __init bb_encoder_init(void)
 	bb_pull(base, PIN_ENC_DT, BB_PULL_NONE);
 	e.prev = read_ab();
 	e.st = ENC_IDLE;
+	stats.min_ns = U64_MAX;
+	if (test_pin >= 0) {
+		/* 런타임에 핀 모드를 바꾸지 않는다: GPFSEL은 여러 모듈이 같이 쓰는 레지스터 */
+		bb_fsel(base, test_pin, BB_IN);
+		bb_pull(base, test_pin, BB_PULL_DOWN);
+		test_prev = bb_lev(base, test_pin);
+		pr_info(DEV_NAME ": test mode, loopback GPIO %d\n", test_pin);
+	}
 
 	ret = alloc_chrdev_region(&devno, 0, 1, DEV_NAME);
 	if (ret)
@@ -183,7 +234,9 @@ static int __init bb_encoder_init(void)
 	}
 
 	BB_HRTIMER_INIT(&tmr, enc_tick);
-	hrtimer_start(&tmr, ns_to_ktime(SAMPLE_NS), HRTIMER_MODE_REL);
+	/* PINNED: insmod를 실행한 코어(scripts/load.sh가 코어 0으로 고정)에 붙는다.
+	 * 타이머는 여기서만 시작한다. ioctl(ENC_FLUSH)에서 다시 걸면 코어 1로 옮겨 간다. */
+	hrtimer_start(&tmr, ns_to_ktime(SAMPLE_NS), HRTIMER_MODE_REL_PINNED);
 
 	pr_info(DEV_NAME ": loaded (CLK %d, DT %d)\n", PIN_ENC_CLK, PIN_ENC_DT);
 	return 0;
@@ -202,6 +255,8 @@ err_unmap:
 static void __exit bb_encoder_exit(void)
 {
 	hrtimer_cancel(&tmr);
+	if (test_pin >= 0)
+		bb_pull(base, test_pin, BB_PULL_NONE);
 	device_destroy(bb_class, devno);
 	class_destroy(bb_class);
 	cdev_del(&bb_cdev);

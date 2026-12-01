@@ -1,19 +1,12 @@
 /*
  * game.c - 게임 규칙                                        담당: B
  *
- * 판정표 (오차 절댓값 기준, 시작값. 2차 면담 전 test_timing 결과로 조정)
- *
- *   오차         컨택(1~3칸)   풀스윙(4칸 이상)
- *   0~30ms       2루타         홈런
- *   30~50ms      2루타         3루타
- *   50~60ms      안타          3루타
- *   60~90ms      안타          2루타
- *   90~120ms     안타          아웃(뜬공)
- *   120~200ms    아웃(땅볼)    아웃(뜬공)
- *   200ms 초과   헛스윙        헛스윙
+ * 확장판: 판정은 sim.c(물리 엔진)가 하고, 여기는 카운트·진루·점수만 맡는다.
+ * 하드웨어를 모르므로 노트북에서 make test 로 확인한다.
  */
 #include <string.h>
 #include "game.h"
+#include "sim.h"
 
 void game_init(struct game *g, int innings)
 {
@@ -27,13 +20,10 @@ int sweet_spot_ms(enum pitch p)
 	return p == PITCH_CURVE ? SWEET_CURVE_MS : SWEET_FAST_MS;
 }
 
-enum result judge(enum pitch p, long err_ms, unsigned clicks)
+enum result judge(enum pitch p, long err_ms, unsigned clicks, unsigned seed, struct hit *out)
 {
-	(void)p;
-	(void)err_ms;
-	(void)clicks;
-	/* TODO(B): 위 판정표대로 */
-	return R_WHIFF;
+	sim_swing(p, err_ms, clicks, seed, out);
+	return (enum result)out->r;
 }
 
 enum flow apply(struct game *g, enum result r)
@@ -43,6 +33,7 @@ enum flow apply(struct game *g, enum result r)
 	/*
 	 * TODO(B):
 	 *  - 스트라이크류(R_LOOKING, R_EARLY, R_WHIFF): strikes++, 3이면 아웃
+	 *  - 파울(R_FOUL): strikes < 2 이면 strikes++, 아니면 그대로 (파울로는 삼진 없음)
 	 *  - 아웃: outs++, 타석 종료
 	 *  - n루타: b = (bases << n) | (1 << (n - 1));
 	 *           득점 = b에서 bit3 이상 비트 수, bases = b & 7
@@ -60,6 +51,7 @@ const char *result_text(enum result r)
 	case R_LOOKING:		return "LOOKING";
 	case R_EARLY:		return "EARLY";
 	case R_WHIFF:		return "STRIKE";
+	case R_FOUL:		return "FOUL";
 	case R_OUT_GROUND:	return "GRD OUT";
 	case R_OUT_FLY:		return "FLY OUT";
 	case R_SINGLE:		return "1B HIT";

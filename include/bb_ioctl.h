@@ -51,6 +51,17 @@ struct enc_swing {
 #define ENC_FLUSH	_IO(BB_MAGIC, 0x20)	/* 투구 버튼 직후: 쌓인 펄스 버리기 */
 #define ENC_WINDOW_MS	150
 
+/* 실험 2: 인코더 hrtimer 콜백이 실제로 불린 간격 (목표 0.5ms) */
+struct enc_stats {
+	__u64 n;		/* 측정한 간격 수 */
+	__u64 min_ns;
+	__u64 max_ns;
+	__u64 sum_ns;		/* 평균 = sum_ns / n */
+};
+#define ENC_GET_STATS	_IOR(BB_MAGIC, 0x21, struct enc_stats)
+#define ENC_RESET_STATS	_IO(BB_MAGIC, 0x22)
+/* 실험 1: insmod bb_encoder.ko test_pin=16 → GPIO 16 상승 엣지를 t_first로 즉시 READY */
+
 /* ---- bb_led: write() ← 비트마스크 1바이트 ---- */
 #define BB_LED_S1	(1u << 0)	/* 스트라이크 1 */
 #define BB_LED_S2	(1u << 1)	/* 스트라이크 2 */

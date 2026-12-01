@@ -1,5 +1,5 @@
 /*
- * hw.h - 장치 파일 래퍼. ioctl·read·write는 여기서만 부른다.    담당: C
+ * hw.h - 장치 파일 래퍼. ioctl·read·write는 여기서만 부른다.    담당: A
  */
 #ifndef HW_H
 #define HW_H

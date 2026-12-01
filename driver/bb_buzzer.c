@@ -9,6 +9,12 @@
  *
  * t0는 판정의 기준이다. 응용이 아니라 이 드라이버가 GPIO를 켜는
  * 바로 다음 줄에서 찍어야 스케줄링 지연이 판정에 섞이지 않는다.
+ *
+ * [확장판 구조] 타이머는 init에서 한 번만, 코어 0에 고정(PINNED)해서 시작하고
+ * 1ms마다 계속 돈다. write()는 타이머를 건드리지 않는다.
+ *   - write()가 hrtimer_start()를 부르면 그 호출은 baseball(코어 1)에서 오므로
+ *     콜백도 코어 1로 옮겨 간다. 그래서 write()는 첫 칸만 켜고 상태만 바꾼다.
+ *   - 콜백은 남은 ms(remain)를 1씩 줄이다가 0이 되면 다음 칸으로 넘어간다.
  */
 #include <linux/module.h>
 #include <linux/fs.h>
@@ -27,6 +33,7 @@
 
 #define DEV_NAME	"bb_buzzer"
 #define PAT_LEN		12
+#define TICK_NS		(1 * NSEC_PER_MSEC)
 
 /* ms 단위, 켜짐/꺼짐 번갈아, 0이면 끝 */
 static const u16 pat[BB_BUZ_NPAT][PAT_LEN] __maybe_unused = {
@@ -44,23 +51,25 @@ static struct cdev bb_cdev;
 static struct class *bb_class;
 
 static DEFINE_SPINLOCK(lock);
-static struct hrtimer tmr;	/* 단발(one-shot), 칸마다 다시 건다 */
+static struct hrtimer tmr;	/* 1ms 주기, init에서 한 번만 시작 (코어 0 고정) */
 static int cur_pat = -1;	/* 재생 중인 패턴, -1 = 없음 */
 static int cur_step __maybe_unused;	/* 패턴 안의 칸 */
+static int remain __maybe_unused;	/* 지금 칸의 남은 ms */
 static u64 t0_ns;		/* 마지막 투구 신호 켜진 시각 */
 
 static enum hrtimer_restart buz_tick(struct hrtimer *t)
 {
 	/*
-	 * TODO(A): 패턴 재생
-	 *  cur_step++.
-	 *  pat[cur_pat][cur_step] == 0 이면 bb_clr(부저), cur_pat = -1, HRTIMER_NORESTART.
-	 *  아니면 cur_step 짝수 = 켜기, 홀수 = 끄기,
-	 *  hrtimer_forward_now(t, ms_to_ktime(그 칸 길이)) 후 HRTIMER_RESTART.
+	 * TODO(A): 패턴 재생 (spin_lock 안에서)
+	 *  cur_pat < 0 이면 할 일 없음.
+	 *  remain-- 해서 0이 되면 cur_step++.
+	 *    pat[cur_pat][cur_step] == 0 이면 bb_clr(부저), cur_pat = -1 (재생 끝)
+	 *    아니면 cur_step 짝수 = bb_set(켜기), 홀수 = bb_clr(끄기),
+	 *           remain = pat[cur_pat][cur_step]
+	 *  어느 경우든 타이머는 멈추지 않는다.
 	 */
-	bb_clr(base, PIN_BUZZER);
-	cur_pat = -1;
-	return HRTIMER_NORESTART;
+	hrtimer_forward_now(t, ns_to_ktime(TICK_NS));
+	return HRTIMER_RESTART;
 }
 
 static ssize_t buz_write(struct file *f, const char __user *buf, size_t len, loff_t *off)
@@ -75,11 +84,12 @@ static ssize_t buz_write(struct file *f, const char __user *buf, size_t len, lof
 		return -EINVAL;
 
 	/*
-	 * TODO(A): 재생 시작
-	 *  1. hrtimer_cancel(&tmr)  - 콜백이 같은 락을 잡으므로 반드시 락 밖에서
-	 *  2. spin_lock_irqsave: cur_pat = p, cur_step = 0, bb_set(부저),
-	 *     p == BB_BUZ_PITCH 이면 바로 다음 줄에서 t0_ns = ktime_get_ns()
-	 *  3. hrtimer_start(&tmr, ms_to_ktime(pat[p][0]), HRTIMER_MODE_REL)
+	 * TODO(A): 재생 시작 - 타이머는 건드리지 않는다 (hrtimer_start/cancel 금지)
+	 *  spin_lock_irqsave 안에서:
+	 *    cur_pat = p, cur_step = 0, remain = pat[p][0], bb_set(부저)
+	 *    p == BB_BUZ_PITCH 이면 bb_set 바로 다음 줄에서 t0_ns = ktime_get_ns()
+	 *  인터럽트를 막은 채로 켜고 찍으므로 두 줄 사이에 끼어드는 것이 없다.
+	 *  재생 중에 새 패턴이 오면 그냥 덮어쓴다.
 	 */
 	return 1;
 }
@@ -98,9 +108,10 @@ static long buz_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 			return -EFAULT;
 		return 0;
 	case BUZ_STOP:
-		hrtimer_cancel(&tmr);
+		spin_lock_irqsave(&lock, flags);
 		bb_clr(base, PIN_BUZZER);
 		cur_pat = -1;
+		spin_unlock_irqrestore(&lock, flags);
 		return 0;
 	default:
 		return -ENOTTY;
@@ -143,6 +154,9 @@ static int __init bb_buzzer_init(void)
 		ret = PTR_ERR(dev);
 		goto err_class;
 	}
+
+	/* PINNED: insmod를 실행한 코어(scripts/load.sh가 코어 0으로 고정)에 붙는다 */
+	hrtimer_start(&tmr, ns_to_ktime(TICK_NS), HRTIMER_MODE_REL_PINNED);
 
 	pr_info(DEV_NAME ": loaded (GPIO %d)\n", PIN_BUZZER);
 	return 0;
