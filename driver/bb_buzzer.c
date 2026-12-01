@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * bb_buzzer.c - 액티브 부저 (투구 신호 + 효과음)          담당: A
+ *
+ * /dev/bb_buzzer
+ *   write() : 패턴 번호 1바이트(BB_BUZ_*), 즉시 반환하고 커널 타이머가 재생
+ *   ioctl() : BUZ_GET_T0 - 마지막 투구 신호가 켜진 시각(ns, ktime_get_ns)
+ *             BUZ_STOP   - 재생 중단
+ *
+ * t0는 판정의 기준이다. 응용이 아니라 이 드라이버가 GPIO를 켜는
+ * 바로 다음 줄에서 찍어야 스케줄링 지연이 판정에 섞이지 않는다.
+ */
+#include <linux/module.h>
+#include <linux/fs.h>
+#include <linux/cdev.h>
+#include <linux/device.h>
+#include <linux/uaccess.h>
+#include <linux/spinlock.h>
+#include <linux/hrtimer.h>
+#include <linux/ktime.h>
+#include <linux/timekeeping.h>
+
+#include "bb_gpio.h"
+#include "bb_pins.h"
+#include "bb_ioctl.h"
+#include "bb_compat.h"
+
+#define DEV_NAME	"bb_buzzer"
+#define PAT_LEN		12
+
+/* ms 단위, 켜짐/꺼짐 번갈아, 0이면 끝 */
+static const u16 pat[BB_BUZ_NPAT][PAT_LEN] __maybe_unused = {
+	[BB_BUZ_PITCH]  = { 80, 0 },
+	[BB_BUZ_STRIKE] = { 60, 60, 60, 0 },
+	[BB_BUZ_OUT]    = { 500, 0 },
+	[BB_BUZ_HIT]    = { 60, 60, 60, 60, 60, 0 },
+	[BB_BUZ_HOMER]  = { 300, 100, 80, 100, 300, 0 },
+	[BB_BUZ_CHANGE] = { 150, 150, 600, 0 },
+};
+
+static void __iomem *base;
+static dev_t devno;
+static struct cdev bb_cdev;
+static struct class *bb_class;
+
+static DEFINE_SPINLOCK(lock);
+static struct hrtimer tmr;	/* 단발(one-shot), 칸마다 다시 건다 */
+static int cur_pat = -1;	/* 재생 중인 패턴, -1 = 없음 */
+static int cur_step __maybe_unused;	/* 패턴 안의 칸 */
+static u64 t0_ns;		/* 마지막 투구 신호 켜진 시각 */
+
+static enum hrtimer_restart buz_tick(struct hrtimer *t)
+{
+	/*
+	 * TODO(A): 패턴 재생
+	 *  cur_step++.
+	 *  pat[cur_pat][cur_step] == 0 이면 bb_clr(부저), cur_pat = -1, HRTIMER_NORESTART.
+	 *  아니면 cur_step 짝수 = 켜기, 홀수 = 끄기,
+	 *  hrtimer_forward_now(t, ms_to_ktime(그 칸 길이)) 후 HRTIMER_RESTART.
+	 */
+	bb_clr(base, PIN_BUZZER);
+	cur_pat = -1;
+	return HRTIMER_NORESTART;
+}
+
+static ssize_t buz_write(struct file *f, const char __user *buf, size_t len, loff_t *off)
+{
+	u8 p;
+
+	if (len < 1)
+		return -EINVAL;
+	if (copy_from_user(&p, buf, 1))
+		return -EFAULT;
+	if (p >= BB_BUZ_NPAT)
+		return -EINVAL;
+
+	/*
+	 * TODO(A): 재생 시작
+	 *  1. hrtimer_cancel(&tmr)  - 콜백이 같은 락을 잡으므로 반드시 락 밖에서
+	 *  2. spin_lock_irqsave: cur_pat = p, cur_step = 0, bb_set(부저),
+	 *     p == BB_BUZ_PITCH 이면 바로 다음 줄에서 t0_ns = ktime_get_ns()
+	 *  3. hrtimer_start(&tmr, ms_to_ktime(pat[p][0]), HRTIMER_MODE_REL)
+	 */
+	return 1;
+}
+
+static long buz_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
+{
+	unsigned long flags;
+	u64 t;
+
+	switch (cmd) {
+	case BUZ_GET_T0:
+		spin_lock_irqsave(&lock, flags);
+		t = t0_ns;
+		spin_unlock_irqrestore(&lock, flags);
+		if (copy_to_user((void __user *)arg, &t, sizeof(t)))
+			return -EFAULT;
+		return 0;
+	case BUZ_STOP:
+		hrtimer_cancel(&tmr);
+		bb_clr(base, PIN_BUZZER);
+		cur_pat = -1;
+		return 0;
+	default:
+		return -ENOTTY;
+	}
+}
+
+static const struct file_operations bb_fops = {
+	.owner		= THIS_MODULE,
+	.write		= buz_write,
+	.unlocked_ioctl	= buz_ioctl,
+};
+
+static int __init bb_buzzer_init(void)
+{
+	struct device *dev;
+	int ret;
+
+	base = ioremap(BB_GPIO_BASE, BB_GPIO_SIZE);
+	if (!base)
+		return -ENOMEM;
+
+	bb_fsel(base, PIN_BUZZER, BB_OUT);
+	bb_clr(base, PIN_BUZZER);
+	BB_HRTIMER_INIT(&tmr, buz_tick);
+
+	ret = alloc_chrdev_region(&devno, 0, 1, DEV_NAME);
+	if (ret)
+		goto err_unmap;
+	cdev_init(&bb_cdev, &bb_fops);
+	ret = cdev_add(&bb_cdev, devno, 1);
+	if (ret)
+		goto err_region;
+	bb_class = BB_CLASS_CREATE(DEV_NAME);
+	if (IS_ERR(bb_class)) {
+		ret = PTR_ERR(bb_class);
+		goto err_cdev;
+	}
+	dev = device_create(bb_class, NULL, devno, NULL, DEV_NAME);
+	if (IS_ERR(dev)) {
+		ret = PTR_ERR(dev);
+		goto err_class;
+	}
+
+	pr_info(DEV_NAME ": loaded (GPIO %d)\n", PIN_BUZZER);
+	return 0;
+
+err_class:
+	class_destroy(bb_class);
+err_cdev:
+	cdev_del(&bb_cdev);
+err_region:
+	unregister_chrdev_region(devno, 1);
+err_unmap:
+	iounmap(base);
+	return ret;
+}
+
+static void __exit bb_buzzer_exit(void)
+{
+	hrtimer_cancel(&tmr);
+	bb_clr(base, PIN_BUZZER);	/* rmmod 후 계속 울리지 않게 */
+	bb_fsel(base, PIN_BUZZER, BB_IN);
+	device_destroy(bb_class, devno);
+	class_destroy(bb_class);
+	cdev_del(&bb_cdev);
+	unregister_chrdev_region(devno, 1);
+	iounmap(base);
+	pr_info(DEV_NAME ": unloaded\n");
+}
+
+module_init(bb_buzzer_init);
+module_exit(bb_buzzer_exit);
+MODULE_LICENSE("GPL");
+MODULE_DESCRIPTION("Baseball game - active buzzer");

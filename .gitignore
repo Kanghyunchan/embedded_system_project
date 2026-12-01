@@ -1,0 +1,28 @@
+# 커널 모듈 빌드 산출물
+*.o
+*.ko
+*.mod
+*.mod.c
+*.mod.o
+*.cmd
+.*.cmd
+*.symvers
+Module.symvers
+modules.order
+.tmp_versions/
+.cache.mk
+
+# 응용·테스트 바이너리
+app/baseball
+app/test_game
+test/test_button
+test/test_buzzer
+test/test_encoder
+test/test_led
+test/test_lcd
+
+# 편집기·OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
