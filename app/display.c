@@ -5,6 +5,7 @@
  * LCD 2줄: "2B HIT  -0.03s" (결과 + 타이밍 오차, 음수 = 빨리 침)
  */
 #include <stdio.h>
+#include <time.h>
 #include "display.h"
 #include "hw.h"
 
@@ -61,9 +62,24 @@ void show_result(const struct game *g, enum result r, long err_ms, enum pitch p)
 	hw_led(m);
 	hw_lcd(l1, l2);
 
-	/* TODO(C): 결과에 맞는 효과음 hw_buzzer_play(BB_BUZ_*)
-	 *  스트라이크류·파울 → BB_BUZ_STRIKE, 아웃 → BB_BUZ_OUT,
-	 *  안타~3루타 → BB_BUZ_HIT, 홈런 → BB_BUZ_HOMER */
+	/* 효과음: 액티브 부저는 음 높이가 없어서 길이·리듬으로 구분한다 (bb_buzzer.c 패턴 표) */
+	switch (r) {
+	case R_HOMER:
+		hw_buzzer_play(BB_BUZ_HOMER);
+		break;
+	case R_SINGLE:
+	case R_DOUBLE:
+	case R_TRIPLE:
+		hw_buzzer_play(BB_BUZ_HIT);
+		break;
+	case R_OUT_FLY:
+	case R_OUT_GROUND:
+		hw_buzzer_play(BB_BUZ_OUT);
+		break;
+	default:	/* 헛스윙·루킹·이른 스윙·파울 */
+		hw_buzzer_play(BB_BUZ_STRIKE);
+		break;
+	}
 }
 
 void show_game_over(const struct game *g)
@@ -78,5 +94,14 @@ void show_game_over(const struct game *g)
 			 g->score[0], g->score[1]);
 	hw_lcd("GAME OVER", l2);
 	hw_buzzer_play(BB_BUZ_CHANGE);
-	/* TODO(C): LED 3번 깜빡임 */
+
+	/* LED 8개 전부 3번 깜빡임 (0.3초 켜고 0.3초 끄기) */
+	for (int i = 0; i < 3; i++) {
+		struct timespec ts = { 0, 300 * 1000 * 1000 };
+
+		hw_led(0xFF);
+		nanosleep(&ts, NULL);
+		hw_led(0);
+		nanosleep(&ts, NULL);
+	}
 }
