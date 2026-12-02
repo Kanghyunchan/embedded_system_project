@@ -36,7 +36,7 @@
 #define TICK_NS		(1 * NSEC_PER_MSEC)
 
 /* ms 단위, 켜짐/꺼짐 번갈아, 0이면 끝 */
-static const u16 pat[BB_BUZ_NPAT][PAT_LEN] __maybe_unused = {
+static const u16 pat[BB_BUZ_NPAT][PAT_LEN] = {
 	[BB_BUZ_PITCH]  = { 80, 0 },
 	[BB_BUZ_STRIKE] = { 60, 60, 60, 0 },
 	[BB_BUZ_OUT]    = { 500, 0 },
@@ -53,27 +53,40 @@ static struct class *bb_class;
 static DEFINE_SPINLOCK(lock);
 static struct hrtimer tmr;	/* 1ms 주기, init에서 한 번만 시작 (코어 0 고정) */
 static int cur_pat = -1;	/* 재생 중인 패턴, -1 = 없음 */
-static int cur_step __maybe_unused;	/* 패턴 안의 칸 */
-static int remain __maybe_unused;	/* 지금 칸의 남은 ms */
+static int cur_step;	/* 패턴 안의 칸 */
+static int remain;	/* 지금 칸의 남은 ms */
 static u64 t0_ns;		/* 마지막 투구 신호 켜진 시각 */
 
 static enum hrtimer_restart buz_tick(struct hrtimer *t)
 {
 	/*
-	 * TODO(A): 패턴 재생 (spin_lock 안에서)
-	 *  cur_pat < 0 이면 할 일 없음.
-	 *  remain-- 해서 0이 되면 cur_step++.
-	 *    pat[cur_pat][cur_step] == 0 이면 bb_clr(부저), cur_pat = -1 (재생 끝)
-	 *    아니면 cur_step 짝수 = bb_set(켜기), 홀수 = bb_clr(끄기),
-	 *           remain = pat[cur_pat][cur_step]
-	 *  어느 경우든 타이머는 멈추지 않는다.
+	 * 패턴 재생. 콜백은 hardirq 문맥(인터럽트 꺼짐)에서 불리므로
+	 * irqsave 없이 spin_lock만으로 write()/ioctl()과 배타가 된다.
+	 * 재생할 것이 없어도, 재생이 끝나도 타이머는 멈추지 않는다.
 	 */
+	spin_lock(&lock);
+	if (cur_pat >= 0 && --remain <= 0) {
+		cur_step++;
+		if (cur_step >= PAT_LEN || pat[cur_pat][cur_step] == 0) {
+			bb_clr(base, PIN_BUZZER);	/* 패턴 끝 */
+			cur_pat = -1;
+		} else {
+			if (cur_step % 2 == 0)
+				bb_set(base, PIN_BUZZER);	/* 짝수 칸 = 켜짐 */
+			else
+				bb_clr(base, PIN_BUZZER);	/* 홀수 칸 = 꺼짐 */
+			remain = pat[cur_pat][cur_step];
+		}
+	}
+	spin_unlock(&lock);
+
 	hrtimer_forward_now(t, ns_to_ktime(TICK_NS));
 	return HRTIMER_RESTART;
 }
 
 static ssize_t buz_write(struct file *f, const char __user *buf, size_t len, loff_t *off)
 {
+	unsigned long flags;
 	u8 p;
 
 	if (len < 1)
@@ -84,13 +97,20 @@ static ssize_t buz_write(struct file *f, const char __user *buf, size_t len, lof
 		return -EINVAL;
 
 	/*
-	 * TODO(A): 재생 시작 - 타이머는 건드리지 않는다 (hrtimer_start/cancel 금지)
-	 *  spin_lock_irqsave 안에서:
-	 *    cur_pat = p, cur_step = 0, remain = pat[p][0], bb_set(부저)
-	 *    p == BB_BUZ_PITCH 이면 bb_set 바로 다음 줄에서 t0_ns = ktime_get_ns()
-	 *  인터럽트를 막은 채로 켜고 찍으므로 두 줄 사이에 끼어드는 것이 없다.
-	 *  재생 중에 새 패턴이 오면 그냥 덮어쓴다.
+	 * 재생 시작 - 타이머는 건드리지 않는다 (hrtimer_start/cancel 금지).
+	 * 첫 칸만 여기서 켜고, 이후 칸은 1ms 콜백이 넘긴다.
+	 * 인터럽트를 막은 채로 켜고 찍으므로 두 줄 사이에 끼어드는 것이 없다.
+	 * 재생 중에 새 패턴이 오면 그냥 덮어쓴다.
 	 */
+	spin_lock_irqsave(&lock, flags);
+	cur_pat = p;
+	cur_step = 0;
+	remain = pat[p][0];
+	bb_set(base, PIN_BUZZER);
+	if (p == BB_BUZ_PITCH)
+		t0_ns = ktime_get_ns();	/* bb_set 바로 다음: 소리가 난 순간 */
+	spin_unlock_irqrestore(&lock, flags);
+
 	return 1;
 }
 
