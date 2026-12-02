@@ -6,9 +6,9 @@
 
 | 파일 | 할 일 |
 | --- | --- |
-| `driver/bb_led.c` | 74HC595 시프트 출력 (TODO(C)) |
-| `driver/bb_lcd.c` | HD44780 4비트 초기화·출력 (TODO(C)) |
-| `app/display.c` | 결과별 효과음, 종료 LED 깜빡임 (TODO(C)) |
+| `driver/bb_led.c` | 74HC595 시프트 출력 (구현됨, 파이에서 확인) |
+| `driver/bb_lcd.c` | HD44780 4비트 초기화·출력 (구현됨, 파이에서 확인) |
+| `app/display.c` | 결과별 효과음, 종료 LED 깜빡임 (구현됨) |
 | `stadium/net.c` | 렌더러 소켓 서버 (TODO(C)) |
 | `stadium/field.c`, `camera.c`, `scene.c` | 3D 구장, 카메라 연출, 리플레이 (TODO(C)) |
 | `stadium/montecarlo.c` | 기대 타율 스레드(코어 3), `--bench` (TODO(C)) |
@@ -49,7 +49,7 @@
 - 화면은 절대 멈추지 않는다: 소켓은 논블로킹, 매 프레임 확인만.
 
 ### 순서
-1. `field.c`: 펜스(φ −45°~45°를 3° 칸으로, 거리 `sim_fence_dist`, 높이 3m), 파울 라인, 내야 흙, 베이스
+1. `field.c`: 펜스·파울 라인·내야·마운드·베이스 (완료, 화면: `docs/stadium-field.png`)
 2. `net.c`: 서버 소켓. MSG_HIT을 받으면 **바로** `net_send_anim_len()` (안 보내면 baseball이 500ms 뒤 포기)
 3. `camera.c`: 공 추적(목표점을 공 쪽으로 매 프레임 15%씩) → 착지 후 위에서 보기
 4. `scene.c`: 홈런 리플레이. **늘린 만큼 `scene_anim_len()`도 늘린다** (짧게 알리면 리플레이가 잘림)
