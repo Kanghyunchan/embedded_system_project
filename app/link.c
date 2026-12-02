@@ -40,72 +40,122 @@ void link_close(void)
 
 void link_try_connect(void)
 {
+	struct sockaddr_un a = { .sun_family = AF_UNIX };
+
 	if (fd >= 0)
 		return;
-	/*
-	 * TODO(A):
-	 *  fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK | SOCK_CLOEXEC, 0)
-	 *  struct sockaddr_un a = { .sun_family = AF_UNIX }; strcpy(a.sun_path, BB_STADIUM_SOCK)
-	 *  connect() 실패하면 (ENOENT, ECONNREFUSED = 렌더러 없음) 조용히 link_close()
-	 *  유닉스 소켓 connect는 바로 끝나므로 EINPROGRESS는 신경 쓰지 않아도 된다.
-	 */
+
+	fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+	if (fd < 0)
+		return;
+	strncpy(a.sun_path, BB_STADIUM_SOCK, sizeof(a.sun_path) - 1);
+
+	/* ENOENT(소켓 파일 없음), ECONNREFUSED(렌더러 꺼짐) 등 = 렌더러 없음. 조용히 포기 */
+	if (connect(fd, (struct sockaddr *)&a, sizeof(a)) < 0)
+		link_close();
 }
 
 /* 보내기 실패 = 렌더러가 사라짐 → 닫고 없음 상태로 */
-static void send_msg(const void *m, size_t len) __attribute__((unused));
 static void send_msg(const void *m, size_t len)
 {
-	(void)m;
-	(void)len;
-	/*
-	 * TODO(A):
-	 *  fd < 0 이면 return
-	 *  send(fd, m, len, MSG_NOSIGNAL) != len 이면 link_close()
-	 *  (EAGAIN도 닫는다: 렌더러가 메시지를 못 받을 만큼 멈춘 것)
-	 */
+	if (fd < 0)
+		return;
+	/* EAGAIN도 닫는다: 렌더러가 메시지를 못 받을 만큼 멈춘 것 */
+	if (send(fd, m, len, MSG_NOSIGNAL) != (ssize_t)len)
+		link_close();
 }
 
 void link_ready(uint32_t seq)
 {
-	(void)seq;
-	/* TODO(A): struct bb_msg_ready m = { { MSG_READY, seq } }; send_msg(&m, sizeof(m)) */
+	struct bb_msg_ready m = { { MSG_READY, seq } };
+
+	send_msg(&m, sizeof(m));
 }
 
 void link_hit(uint32_t seq, enum pitch p, long err_ms, unsigned clicks, const struct hit *h)
 {
-	(void)seq;
-	(void)p;
-	(void)err_ms;
-	(void)clicks;
-	(void)h;
-	/*
-	 * TODO(A): struct bb_msg_hit m; m.h = { MSG_HIT, seq };
-	 *  m.pitch = p; m.err_ms = err_ms; m.clicks = clicks; m.hit = *h; send_msg
-	 *  (약 13KB. 스택에 잡아도 되지만 static으로 두면 더 안전하다)
-	 */
+	static struct bb_msg_hit m;	/* 약 13KB: 스택 대신 static */
+
+	if (fd < 0)
+		return;			/* 13KB 복사도 하지 않는다 */
+	m.h.type = MSG_HIT;
+	m.h.seq = seq;
+	m.pitch = p;
+	m.err_ms = (int32_t)err_ms;
+	m.clicks = clicks;
+	m.hit = *h;
+	send_msg(&m, sizeof(m));
 }
 
 void link_miss(uint32_t seq, enum result r)
 {
-	(void)seq;
-	(void)r;
-	/* TODO(A): struct bb_msg_miss m = { { MSG_MISS, seq }, r }; send_msg */
+	struct bb_msg_miss m = { { MSG_MISS, seq }, r };
+
+	send_msg(&m, sizeof(m));
+}
+
+static long long now_ms(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
 void link_wait_anim(uint32_t seq, int first_ms)
 {
-	(void)seq;
-	(void)first_ms;
-	/*
-	 * TODO(A):
-	 *  fd < 0 이면 return
-	 *  deadline = 지금 + first_ms   (CLOCK_MONOTONIC)
-	 *  반복:
-	 *    남은 시간이 0 이하면 return
-	 *    poll(fd, POLLIN, 남은 ms) → 0이면 return (타임아웃), POLLHUP/POLLERR면 link_close() 후 return
-	 *    recv(fd, buf, BB_MSG_MAX, 0) → 0 이하면 link_close() 후 return
-	 *    hdr.seq != seq 이면 무시 (지난 타석의 늦은 응답)
-	 *    MSG_ANIM_LEN : deadline = 지금 + ms + BB_ANIM_GRACE_MS
-	 *    MSG_ANIM_DONE: return
-	 */
+	static char buf[BB_MSG_MAX];
+	long long deadline;
+
+	if (fd < 0)
+		return;
+
+	deadline = now_ms() + first_ms;	/* 처음엔 ANIM_LEN만 기다린다 */
+	for (;;) {
+		struct pollfd pfd = { .fd = fd, .events = POLLIN };
+		struct bb_msg_hdr h;
+		long long left = deadline - now_ms();
+		ssize_t n;
+		int r;
+
+		if (left <= 0)
+			return;			/* 시간 초과: 게임은 그냥 진행 */
+
+		r = poll(&pfd, 1, (int)left);
+		if (r < 0) {
+			if (errno == EINTR)
+				continue;
+			link_close();
+			return;
+		}
+		if (r == 0)
+			return;			/* 타임아웃 */
+		/* 끊겼어도 받을 메시지가 남아 있을 수 있으니 POLLIN이 먼저다 */
+		if (!(pfd.revents & POLLIN)) {
+			link_close();		/* POLLHUP / POLLERR / POLLNVAL */
+			return;
+		}
+
+		n = recv(fd, buf, sizeof(buf), 0);
+		if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
+			continue;
+		if (n <= 0) {
+			link_close();		/* 0 = 렌더러가 닫음, <0 = 오류 */
+			return;
+		}
+		if ((size_t)n < sizeof(h))
+			continue;		/* 깨진 메시지 */
+		memcpy(&h, buf, sizeof(h));
+		if (h.seq != seq)
+			continue;		/* 지난 타석의 늦은 응답 */
+
+		if (h.type == MSG_ANIM_LEN && (size_t)n >= sizeof(struct bb_msg_anim_len)) {
+			struct bb_msg_anim_len al;
+
+			memcpy(&al, buf, sizeof(al));
+			deadline = now_ms() + al.ms + BB_ANIM_GRACE_MS;
+		} else if (h.type == MSG_ANIM_DONE) {
+			return;
+		}
+	}
 }
