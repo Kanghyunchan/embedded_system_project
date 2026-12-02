@@ -79,8 +79,8 @@ LED 비트: Q0·Q1 스트라이크, Q2·Q3 아웃, Q4·Q5·Q6 1·2·3루, Q7 구
 
 | 담당 | 이름 | 드라이버 | 확장에서 맡는 것 | 가이드 |
 | --- | --- | --- | --- | --- |
-| A | | bb_button, bb_buzzer | 통합(main.c), 렌더러 연결(link.c), 실험 1·2 | `docs/guide-A.md` |
-| B | | bb_encoder | 물리 엔진(sim.c), 게임 규칙(game.c), 인코더 실험 모드 | `docs/guide-B.md` |
+| A | 이  준 | bb_button, bb_buzzer | 통합(main.c), 렌더러 연결(link.c), 실험 1·2 | `docs/guide-A.md` |
+| B | 최한음 | bb_encoder | 물리 엔진(sim.c), 게임 규칙(game.c), 인코더 실험 모드 | `docs/guide-B.md` |
 | C | 강현찬 | bb_led, bb_lcd | LED·LCD 출력, 3D 중계 화면(stadium/), 실험 3·4 | `docs/guide-C.md` |
 
 코드 안의 `TODO(A)`, `TODO(B)`, `TODO(C)`가 각자 구현할 부분이다. 지금 상태로도 전부 빌드된다.
