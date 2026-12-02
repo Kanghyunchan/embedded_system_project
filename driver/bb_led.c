@@ -31,16 +31,28 @@ static struct class *bb_class;
 static DEFINE_MUTEX(mtx);
 static u8 cur;
 
-/* 8비트를 MSB부터 밀어 넣고 래치한다 */
+/*
+ * 8비트를 MSB부터 밀어 넣고 래치한다.
+ *  - SH_CP 상승 엣지마다 DS 값이 시프트 레지스터에 한 칸씩 들어간다 (8번 = 8비트).
+ *  - 그동안 출력(Q0~Q7)은 바뀌지 않는다. ST_CP 상승 엣지에서 8개가 한꺼번에 바뀐다(래치).
+ *    그래서 밀어 넣는 중간 상태가 LED에 깜빡이며 보이지 않는다.
+ *  - MSB(bit7)를 먼저 넣으면 8번 민 뒤 bit7이 맨 끝 Q7, bit0이 Q0에 온다.
+ *  - 74HC595는 수 MHz까지 받으므로 1us 펄스면 충분히 여유 있다.
+ */
 static void shift_out(u8 v)
 {
-	/*
-	 * TODO(C):
-	 *  for (i = 7; i >= 0; i--) {
-	 *      DS = (v >> i) & 1;  SHCP HIGH → udelay(1) → LOW
-	 *  }
-	 *  STCP HIGH → udelay(1) → LOW   (래치 순간에 8개가 한꺼번에 바뀐다)
-	 */
+	int i;
+
+	for (i = 7; i >= 0; i--) {
+		bb_write(base, PIN_595_DS, (v >> i) & 1);
+		udelay(1);			/* DS가 안정된 뒤 클록 (setup time) */
+		bb_set(base, PIN_595_SHCP);
+		udelay(1);
+		bb_clr(base, PIN_595_SHCP);
+	}
+	bb_set(base, PIN_595_STCP);		/* 래치: 8개 출력이 동시에 바뀜 */
+	udelay(1);
+	bb_clr(base, PIN_595_STCP);
 }
 
 static ssize_t led_write(struct file *f, const char __user *buf, size_t len, loff_t *off)

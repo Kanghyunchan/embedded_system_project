@@ -37,31 +37,72 @@ static const int lcd_pins[] = {
 	PIN_LCD_RS, PIN_LCD_E, PIN_LCD_D4, PIN_LCD_D5, PIN_LCD_D6, PIN_LCD_D7,
 };
 
-/* D4~D7에 4비트를 놓고 E 펄스 */
-static void __maybe_unused lcd_nibble(u8 v)
+/*
+ * D4~D7에 4비트를 놓고 E 펄스.
+ * LCD는 E가 HIGH → LOW로 떨어지는 순간 데이터 핀을 읽는다.
+ * 명령 대부분은 실행에 37us가 걸리므로 펄스 뒤 50us 기다린다 (RW를 GND에 묶어서
+ * busy 플래그를 읽을 수 없으니, 데이터시트의 최대 실행 시간만큼 기다리는 방식).
+ */
+static void lcd_nibble(u8 v)
 {
-	/* TODO(C): D4~D7 = v의 bit0~3, E HIGH → udelay(1) → LOW → udelay(50) */
+	bb_write(base, PIN_LCD_D4, v & 1);
+	bb_write(base, PIN_LCD_D5, (v >> 1) & 1);
+	bb_write(base, PIN_LCD_D6, (v >> 2) & 1);
+	bb_write(base, PIN_LCD_D7, (v >> 3) & 1);
+	udelay(1);				/* 데이터 안정 */
+	bb_set(base, PIN_LCD_E);
+	udelay(1);				/* E 펄스 폭 최소 450ns */
+	bb_clr(base, PIN_LCD_E);
+	udelay(50);				/* 명령 실행 37us + 여유 */
+}
+
+/* 4비트 모드: 한 바이트를 상위 니블 → 하위 니블 순서로 두 번 보낸다 */
+static void lcd_byte(u8 b, int rs)
+{
+	bb_write(base, PIN_LCD_RS, rs);		/* RS 0 = 명령, 1 = 글자 */
+	lcd_nibble(b >> 4);
+	lcd_nibble(b & 0x0F);
 }
 
 static void lcd_cmd(u8 c)
 {
-	/* TODO(C): RS = 0, 상위 니블 → 하위 니블. 0x01/0x02는 끝나고 msleep(2) */
+	lcd_byte(c, 0);
+	if (c == 0x01 || c == 0x02)		/* 지우기·홈은 1.52ms 걸린다 */
+		msleep(2);
 }
 
 static void lcd_data(u8 ch)
 {
-	/* TODO(C): RS = 1, 상위 니블 → 하위 니블 */
+	lcd_byte(ch, 1);
 }
 
+/*
+ * HD44780 4비트 초기화 (데이터시트 "Initializing by Instruction")
+ * 전원이 켜진 직후 LCD는 8비트 모드인지 4비트 모드인지 알 수 없다.
+ * 그래서 "8비트로 설정(0x3)"을 세 번 보내 어느 상태에서든 8비트로 맞춘 뒤,
+ * 0x2를 보내 4비트로 바꾼다. 이 네 번은 니블 하나씩만 보낸다.
+ */
 static void lcd_hw_init(void)
 {
-	/*
-	 * TODO(C): HD44780 4비트 초기화
-	 *  msleep(50)
-	 *  nibble 0x3 → msleep(5) → nibble 0x3 → udelay(150) → nibble 0x3
-	 *  nibble 0x2 (여기서부터 4비트)
-	 *  cmd 0x28 (2줄, 5x8) → 0x08 (끄기) → 0x01 (지우기) → 0x06 (커서 →) → 0x0C (켜기)
-	 */
+	bb_clr(base, PIN_LCD_RS);
+	bb_clr(base, PIN_LCD_E);
+	msleep(50);			/* 전원 안정 (VDD 4.5V 도달 후 40ms 이상) */
+
+	lcd_nibble(0x3);
+	msleep(5);			/* 4.1ms 이상 */
+	lcd_nibble(0x3);
+	udelay(150);			/* 100us 이상 */
+	lcd_nibble(0x3);
+	lcd_nibble(0x2);		/* 여기서부터 4비트 모드: 바이트를 니블 두 번으로 */
+
+	lcd_cmd(0x28);			/* 기능 설정: 4비트, 2줄, 5x8 글꼴 */
+	lcd_cmd(0x08);			/* 화면 끄기 */
+	lcd_cmd(0x01);			/* 지우기 (2ms 대기 포함) */
+	lcd_cmd(0x06);			/* 입력 모드: 글자를 쓰면 커서가 오른쪽으로 */
+	lcd_cmd(0x0C);			/* 화면 켜기, 커서·깜빡임 없음 */
+
+	memset(shown, ' ', sizeof(shown));	/* 지운 화면 = 공백 16칸 두 줄 */
+	shown[0][LCD_COLS] = shown[1][LCD_COLS] = '\0';
 }
 
 /* 한 줄을 16자로 채워서 쓴다 */
