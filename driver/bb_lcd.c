@@ -23,7 +23,7 @@
 #include "bb_compat.h"
 
 #define DEV_NAME	"bb_lcd"
-#define WBUF		(LCD_COLS * 2 + 2)
+#define WBUF		128	/* 입력 전체를 받은 뒤 줄마다 16자로 자른다 (34로 두면 1줄이 길 때 2줄이 잘림) */
 
 static void __iomem *base;
 static dev_t devno;
