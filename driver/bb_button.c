@@ -56,12 +56,31 @@ static struct hrtimer tmr;
 static enum hrtimer_restart btn_tick(struct hrtimer *t)
 {
 	/*
-	 * TODO(A): 디바운스
-	 *  1. 각 버튼 raw = !bb_lev(base, pin)  (외부 풀업이라 누르면 0)
-	 *  2. raw != stable 이면 cnt++, 같으면 cnt = 0
-	 *  3. cnt == DEBOUNCE_MS 이면 stable = raw,
-	 *     0→1(눌림)이면 lock 잡고 kfifo_put(&evq, id) 후 wake_up_interruptible(&wq)
+	 * 디바운스: 새 값이 DEBOUNCE_MS번(=ms) 연속 유지돼야 상태를 바꾼다.
+	 * 콜백은 hardirq 문맥(인터럽트 꺼짐)이라 irqsave 없이 spin_lock으로 충분하다.
 	 */
+	int i, raw;
+
+	for (i = 0; i < 2; i++) {
+		struct bb_btn *b = &btn[i];
+
+		raw = !bb_lev(base, b->pin);	/* 외부 풀업: 누르면 LOW → 1 */
+		if (raw == b->stable) {
+			b->cnt = 0;		/* 튀었다가 돌아옴 → 처음부터 */
+			continue;
+		}
+		if (++b->cnt < DEBOUNCE_MS)
+			continue;
+
+		b->stable = raw;
+		b->cnt = 0;
+		if (raw) {			/* 0→1 눌림만 이벤트, 뗄 때는 없음 */
+			spin_lock(&lock);
+			kfifo_put(&evq, b->id);	/* 꽉 차면 버려진다 (0 반환) */
+			spin_unlock(&lock);
+			wake_up_interruptible(&wq);
+		}
+	}
 
 	hrtimer_forward_now(t, ns_to_ktime(SAMPLE_NS));
 	return HRTIMER_RESTART;
