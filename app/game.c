@@ -26,22 +26,85 @@ enum result judge(enum pitch p, long err_ms, unsigned clicks, unsigned seed, str
 	return (enum result)out->r;
 }
 
+static int count_bits(unsigned x)
+{
+	int n = 0;
+
+	while (x) {
+		n += (int)(x & 1u);
+		x >>= 1;
+	}
+	return n;
+}
+
+static void advance_hit(struct game *g, int n)
+{
+	unsigned b = (g->bases << n) | (1u << (n - 1));
+	int runs = count_bits(b >> 3);
+
+	g->bases = b & 7u;
+	g->score[g->half] += runs;
+	g->last_runs = runs;
+	g->strikes = 0;
+}
+
 enum flow apply(struct game *g, enum result r)
 {
-	(void)r;
 	g->last_runs = 0;
-	/*
-	 * TODO(B):
-	 *  - 스트라이크류(R_LOOKING, R_EARLY, R_WHIFF): strikes++, 3이면 아웃
-	 *  - 파울(R_FOUL): strikes < 2 이면 strikes++, 아니면 그대로 (파울로는 삼진 없음)
-	 *  - 아웃: outs++, 타석 종료
-	 *  - n루타: b = (bases << n) | (1 << (n - 1));
-	 *           득점 = b에서 bit3 이상 비트 수, bases = b & 7
-	 *  - 홈런: 득점 = 주자 수 + 1, bases = 0
-	 *  - 타석이 끝나면 strikes = 0
-	 *  - outs == 3 이면 교대(half, inning 갱신, bases·outs 초기화)
-	 *  - 마지막 이닝 말이 끝나면 FLOW_GAME_OVER
-	 */
+
+	switch (r) {
+	case R_LOOKING:
+	case R_EARLY:
+	case R_WHIFF:
+		if (++g->strikes < 3)
+			return FLOW_CONTINUE;
+		g->strikes = 0;
+		g->outs++;
+		break;
+	case R_FOUL:
+		if (g->strikes < 2)
+			g->strikes++;
+		return FLOW_CONTINUE;
+	case R_OUT_GROUND:
+	case R_OUT_FLY:
+		g->strikes = 0;
+		g->outs++;
+		break;
+	case R_SINGLE:
+		advance_hit(g, 1);
+		return FLOW_CONTINUE;
+	case R_DOUBLE:
+		advance_hit(g, 2);
+		return FLOW_CONTINUE;
+	case R_TRIPLE:
+		advance_hit(g, 3);
+		return FLOW_CONTINUE;
+	case R_HOMER: {
+		int runs = count_bits(g->bases & 7u) + 1;
+
+		g->bases = 0;
+		g->score[g->half] += runs;
+		g->last_runs = runs;
+		g->strikes = 0;
+		return FLOW_CONTINUE;
+	}
+	}
+
+	if (g->outs >= 3) {
+		g->outs = 0;
+		g->bases = 0;
+		g->strikes = 0;
+		if (g->half == 0) {
+			g->half = 1;
+			return FLOW_CHANGE;
+		}
+		if (g->inning >= g->innings)
+			return FLOW_GAME_OVER;
+		g->half = 0;
+		g->inning++;
+		return FLOW_CHANGE;
+	}
+
 	return FLOW_CONTINUE;
 }
 
