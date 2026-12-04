@@ -50,6 +50,19 @@ static void test_runs(void)
 	g.bases = 1;	/* 1루 */
 	apply(&g, R_DOUBLE);
 	CHECK(g.score[0] == 0 && g.bases == 6, "1루 주자 + 2루타 → 2·3루");
+
+	game_init(&g, 1);
+	g.bases = 7;	/* 만루 */
+	g.strikes = 2;
+	apply(&g, R_TRIPLE);
+	CHECK(g.score[0] == 3 && g.last_runs == 3 && g.bases == 4 && g.strikes == 0,
+	      "만루 3루타 → 3점, 3루만 남고 스트라이크 초기화");
+
+	game_init(&g, 1);
+	g.bases = 7;	/* 만루 */
+	apply(&g, R_DOUBLE);
+	CHECK(g.score[0] == 2 && g.last_runs == 2 && g.bases == 6,
+	      "만루 2루타 → 2점, 2·3루");
 }
 
 static void test_count(void)
@@ -63,9 +76,28 @@ static void test_count(void)
 	CHECK(g.outs == 1 && g.strikes == 0, "스트라이크 3개 → 1아웃, 카운트 초기화");
 
 	game_init(&g, 1);
+	g.bases = 5;
 	apply(&g, R_OUT_FLY);
 	apply(&g, R_OUT_FLY);
-	CHECK(apply(&g, R_OUT_FLY) == FLOW_CHANGE && g.half == 1, "3아웃 → 공수 교대");
+	CHECK(apply(&g, R_OUT_FLY) == FLOW_CHANGE && g.half == 1 && g.outs == 0 && g.bases == 0,
+	      "3아웃 → 공수 교대 및 아웃·주자 초기화");
+
+	/* 1이닝 말 3아웃 → 게임 종료 */
+	apply(&g, R_OUT_GROUND);
+	apply(&g, R_OUT_GROUND);
+	CHECK(apply(&g, R_OUT_GROUND) == FLOW_GAME_OVER, "마지막 이닝 말 3아웃 → 게임 종료");
+
+	/* 다중 이닝(2이닝): 1회 말 3아웃 → 2회 초 */
+	game_init(&g, 2);
+	g.half = 1;
+	apply(&g, R_SINGLE);
+	CHECK(g.score[1] == 0 && g.bases == 1, "말 공격 안타 → 1루");
+	apply(&g, R_HOMER);
+	CHECK(g.score[1] == 2 && g.last_runs == 2 && g.bases == 0, "말 공격 2점 홈런 → HOME 득점");
+	apply(&g, R_OUT_FLY);
+	apply(&g, R_OUT_FLY);
+	CHECK(apply(&g, R_OUT_FLY) == FLOW_CHANGE && g.inning == 2 && g.half == 0,
+	      "2이닝 경기 1회 말 3아웃 → 2회 초");
 }
 
 int main(void)
