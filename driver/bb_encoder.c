@@ -47,7 +47,7 @@ MODULE_PARM_DESC(test_pin, "실험 1용 루프백 입력 핀 (BCM), -1 = 끔");
  * (prev << 2 | cur) → -1, 0, +1
  * 두 비트가 동시에 바뀐 전이는 0 (바운스·누락으로 보고 무시)
  */
-static const s8 qdec[16] __maybe_unused = {
+static const s8 qdec[16] = {
 	 0, -1, +1,  0,
 	+1,  0,  0, -1,
 	-1,  0,  0, +1,
@@ -76,8 +76,8 @@ static DEFINE_SPINLOCK(lock);
 static struct hrtimer tmr;
 
 static struct enc_stats stats;	/* 실험 2: 콜백 호출 간격 */
-static u64 last_tick __maybe_unused;
-static int test_prev __maybe_unused;	/* 테스트 모드: 직전 GPIO 16 값 */
+static u64 last_tick;
+static int test_prev;		/* 테스트 모드: 직전 GPIO 16 값 */
 
 static inline u8 read_ab(void)
 {
@@ -86,23 +86,90 @@ static inline u8 read_ab(void)
 
 static enum hrtimer_restart enc_tick(struct hrtimer *t)
 {
+	u64 now = ktime_get_ns();
+	int wake = 0;
+
 	/*
-	 * TODO(B): 쿼드러처 디코딩 + 상태 전이 (spin_lock 안에서)
-	 *  cur = read_ab(); d = qdec[e.prev << 2 | cur]; e.prev = cur;
-	 *  IDLE    : d != 0 이면 t_first = ktime_get_ns(), t_end = t_first + 150ms, CAPTURE
-	 *  CAPTURE : acc += d, |acc| == 4 마다 clicks++, dir 기록, acc = 0
-	 *            now >= t_end 이면 (|acc| >= 2 남아 있으면 clicks++) READY, wake_up_interruptible(&wq)
-	 *  READY   : 무시 (한 투구에 스윙 하나)
-	 *
-	 * TODO(B): 실험 2 통계 - 맨 앞에서 now = ktime_get_ns(),
-	 *  last_tick != 0 이면 dt = now - last_tick 으로 stats.n++, sum_ns += dt,
-	 *  min_ns/max_ns 갱신. last_tick = now.
-	 *
-	 * TODO(B): 테스트 모드 (test_pin >= 0) - 쿼드러처 대신
-	 *  v = bb_lev(base, test_pin); test_prev == 0 && v == 1 이고 st == IDLE 이면
-	 *  t_first = now, clicks = 0, dir = 0, st = READY, wake_up_interruptible(&wq).
-	 *  test_prev = v.
+	 * 콜백은 hardirq 문맥(인터럽트 꺼짐)이므로 irqsave 없이 spin_lock으로 충분.
+	 * wake_up_interruptible()은 락을 푼 뒤 호출한다.
 	 */
+	spin_lock(&lock);
+
+	/* 실험 2: 0.5ms 타이머 호출 간격 통계 */
+	if (last_tick != 0) {
+		u64 dt = now - last_tick;
+
+		stats.n++;
+		stats.sum_ns += dt;
+		if (dt < stats.min_ns)
+			stats.min_ns = dt;
+		if (dt > stats.max_ns)
+			stats.max_ns = dt;
+	}
+	last_tick = now;
+
+	if (test_pin >= 0) {
+		/* 실험 1 테스트 모드: GPIO 상승 엣지를 150ms 창 없이 즉시 READY */
+		int v = bb_lev(base, test_pin);
+
+		if (test_prev == 0 && v == 1 && e.st == ENC_IDLE) {
+			e.t_first = now;
+			e.clicks = 0;
+			e.dir = 0;
+			WRITE_ONCE(e.st, ENC_READY);
+			wake = 1;
+		}
+		test_prev = v;
+	} else {
+		/* 일반 모드: A/B 쿼드러처 디코딩 + 150ms 스윙 창 */
+		u8 cur = read_ab();
+		s8 d = qdec[(e.prev << 2) | cur];
+
+		e.prev = cur;
+
+		switch (e.st) {
+		case ENC_IDLE:
+			if (d != 0) {
+				e.t_first = now;
+				e.t_end = now + (u64)ENC_WINDOW_MS * NSEC_PER_MSEC;
+				e.acc = d;
+				e.clicks = 0;
+				e.dir = d;
+				WRITE_ONCE(e.st, ENC_CAPTURE);
+			}
+			break;
+		case ENC_CAPTURE:
+			e.acc += d;
+			if (e.acc >= 4 || e.acc <= -4) {
+				e.clicks++;
+				e.dir = e.acc > 0 ? 1 : -1;
+				e.acc = 0;
+			}
+			if (now >= e.t_end) {
+				if (e.acc >= 2 || e.acc <= -2) {
+					e.clicks++;
+					e.dir = e.acc > 0 ? 1 : -1;
+				}
+				e.acc = 0;
+				if (e.clicks > 0) {
+					WRITE_ONCE(e.st, ENC_READY);
+					wake = 1;
+				} else {
+					/* 1전이 바운스만 튄 경우는 스윙으로 치지 않고 복귀 */
+					WRITE_ONCE(e.st, ENC_IDLE);
+				}
+			}
+			break;
+		case ENC_READY:
+			/* 한 투구에 스윙 하나: read()/ENC_FLUSH 전까지 무시 (e.prev만 최신 유지) */
+			break;
+		}
+	}
+
+	spin_unlock(&lock);
+
+	if (wake)
+		wake_up_interruptible(&wq);
 
 	hrtimer_forward_now(t, ns_to_ktime(SAMPLE_NS));
 	return HRTIMER_RESTART;
@@ -123,7 +190,7 @@ static ssize_t enc_read(struct file *f, char __user *buf, size_t len, loff_t *of
 			s.t_first_ns = e.t_first;
 			s.clicks = e.clicks;
 			s.dir = e.dir;
-			e.st = ENC_IDLE;
+			WRITE_ONCE(e.st, ENC_IDLE);
 			e.acc = 0;
 			e.clicks = 0;
 			spin_unlock_irqrestore(&lock, flags);
@@ -155,10 +222,13 @@ static long enc_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 	switch (cmd) {
 	case ENC_FLUSH:
 		spin_lock_irqsave(&lock, flags);
-		e.st = ENC_IDLE;
+		WRITE_ONCE(e.st, ENC_IDLE);
 		e.acc = 0;
 		e.clicks = 0;
+		e.dir = 0;
 		e.prev = read_ab();
+		if (test_pin >= 0)
+			test_prev = bb_lev(base, test_pin);
 		spin_unlock_irqrestore(&lock, flags);
 		return 0;
 	case ENC_GET_STATS: {
