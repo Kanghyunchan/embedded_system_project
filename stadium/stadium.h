@@ -1,7 +1,8 @@
 /*
- * stadium.h - 중계 화면 프로세스 공용 선언                  담당: C
+ * stadium.h - 중계 화면(렌더 스레드) 공용 선언               담당: C
  *
- * stadium은 드라이버를 열지 않는다. baseball이 보낸 struct hit(궤적)를 재생만 한다.
+ * 렌더 스레드는 드라이버를 열지 않는다. 게임 스레드가 우편함(app/screen.c)에 넣은
+ * struct hit(궤적)를 재생만 한다.
  * 물리 계산을 여기서 다시 하지 않는다 (판정과 화면이 어긋나지 않게).
  * 예외: 기대 타율(montecarlo.c)은 같은 sim.c를 그대로 호출한다.
  *
@@ -13,7 +14,8 @@
 
 #include <stdint.h>
 #include "raylib.h"
-#include "bb_stadium.h"
+#include "screen.h"
+#include "render.h"
 
 #define SCREEN_W	1280
 #define SCREEN_H	720
@@ -28,8 +30,9 @@ enum scene_mode {
 struct scene {
 	enum scene_mode mode;
 	uint32_t seq;
+	int32_t batter;		/* 0 = YOU 타격, 1 = AI 타격 (HUD 문구) */
 	double t_start;		/* 재생 시작 시각 (GetTime) */
-	float anim_len_s;	/* 재생 예정 시간 = ANIM_LEN으로 알린 값 */
+	float anim_len_s;	/* 재생 예정 시간 = screen_anim_len()으로 알린 값 */
 	int done_sent;
 	int32_t miss;		/* SC_MISS일 때 결과 */
 	int32_t pitch, err_ms;	/* 기대 타율 계산용 */
@@ -47,11 +50,8 @@ float scene_anim_len(const struct hit *h);	/* 리플레이 포함 재생 시간(
 Vector3 ball_at(const struct hit *h, float t);	/* 궤적 보간 */
 Vector3 fielder_at(const struct hit *h, int i, float t);
 
-/* net.c - 서버 소켓 */
-int net_listen(void);				/* 실패해도 화면은 뜬다 (-1) */
-void net_poll(struct scene *sc);		/* 매 프레임: accept + 메시지 받기 */
-void net_send_anim_len(uint32_t seq, uint32_t ms);
-void net_send_done(uint32_t seq);
+/* render.c - 우편함 이벤트 → 장면 (render_run이 매 프레임 부른다) */
+void scene_apply(struct scene *sc, const struct screen_event *ev, double now);
 
 /* field.c */
 void field_draw(void);
@@ -66,6 +66,9 @@ void mc_start(void);				/* 코어 3에 고정한 작업 스레드 */
 void mc_request(int32_t pitch, int32_t err_ms, uint32_t clicks);
 int mc_result(float *avg);			/* 1 = 새 결과 있음 */
 int mc_bench(void);				/* stadium --bench: 실험 4 */
+
+/* fake.c - 게임 스레드 흉내 (./stadium --fake): sim.c 진짜 타구를 우편함으로 */
+void fake_start(void);
 
 /* demo.c - 렌더러 단독 개발용 가짜 타구 */
 void demo_next(struct scene *sc);

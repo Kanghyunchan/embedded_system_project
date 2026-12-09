@@ -39,8 +39,8 @@ enum flow {
 struct game {
 	int innings;		/* 총 이닝 (기본 1, 실행 인자 -i) */
 	int inning;		/* 1부터 */
-	int half;		/* 0 = 초(P1 타자), 1 = 말(P2 타자) */
-	int score[2];		/* [0] = AWAY(P1), [1] = HOME(P2) */
+	int half;		/* 0 = 초(YOU 타격, AI 투구), 1 = 말(AI 타격, YOU 투구) */
+	int score[2];		/* [0] = YOU, [1] = AI */
 	int strikes;
 	int outs;
 	unsigned bases;		/* bit0 = 1루, bit1 = 2루, bit2 = 3루 */

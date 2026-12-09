@@ -2,7 +2,8 @@
 
 커널 디바이스 드라이버로 만든 Raspberry Pi 4B 야구 게임기 (임베디드시스템 기말 프로젝트)
 
-투수가 직구·변화구 버튼으로 공을 던지면 랜덤 지연 뒤 부저가 울리고, 타자가 로터리 인코더를 돌려 친다.
+**1인용: 사람 vs AI, 공수 교대.** 초에는 AI가 던지고 사람이 로터리 인코더를 돌려 친다. 말에는 사람이 직구·변화구 버튼으로 던지고 AI가 친다.
+투구 후 랜덤 지연 뒤 부저가 울리고, 그 순간이 타이밍의 기준이다. AI 타자도 사람과 같은 입력(타이밍 오차, 스윙 크기)만 만들고 같은 물리 엔진을 거친다.
 부저 대비 스윙 오차와 돌린 양으로 **물리 시뮬레이션**이 타구 속도·발사각·방향을 정하고, 궤적과 수비로 홈런·안타·아웃을 판정한다.
 경기 상태는 LED·LCD에, 타구는 **HDMI 3D 중계 화면**에 나온다.
 
@@ -18,14 +19,14 @@
 include/   bb_gpio.h     GPIO 레지스터 헬퍼 (커널 전용)
            bb_pins.h     핀 배치 (BCM)
            bb_ioctl.h    커널·응용 공용 인터페이스 (팀 계약, 바꿀 때 3명 합의)
-           bb_stadium.h  게임 ↔ 렌더러 소켓 메시지 (A·C 계약)
            bb_compat.h   커널 버전 호환 매크로
 driver/    bb_button.c  bb_buzzer.c  bb_encoder.c  bb_led.c  bb_lcd.c
-app/       main.c (상태머신)  sim.c (물리 엔진)  game.c (카운트·진루·점수)
-           hw.c (장치 래퍼)  display.c (LED·LCD)  link.c (렌더러 연결)
-stadium/   3D 중계 화면 (raylib): main  scene  net  field  camera  montecarlo  demo  fake_game
-test/      드라이버별 단독 테스트, test_latency (실험 1·2), test_game·test_sim (노트북)
-scripts/   load.sh (코어 0에서 insmod)  run.sh (코어 고정 실행)  unload.sh
+app/       main.c (상태머신, 스레드 구성)  sim.c (물리 엔진)  game.c (카운트·진루·점수)  ai.c (AI 투수·타자)
+           hw.c (장치 래퍼)  display.c (LED·LCD)  screen.c (게임 ↔ 렌더 스레드 우편함, A·C 계약)
+stadium/   3D 중계 화면 (raylib, baseball 안의 렌더 스레드): render  scene  field  camera  montecarlo  demo
+           main·fake: 렌더러 단독 실행(노트북 개발, 실험 4)
+test/      드라이버별 단독 테스트, test_latency (실험 1·2), test_game·test_sim·test_ai (노트북)
+scripts/   load.sh (코어 0에서 insmod)  run.sh (실행)  unload.sh
 docs/      guide-A.md  guide-B.md  guide-C.md  (담당별 구현 가이드)
            rpi-setup.md  experiments.md  pinmap.md  worklog.md
 ```
@@ -35,9 +36,12 @@ docs/      guide-A.md  guide-B.md  guide-C.md  (담당별 구현 가이드)
 | 코어 | 무엇 | 고정 방법 |
 | --- | --- | --- |
 | 0 | 커널: 드라이버 5개의 hrtimer, 장치 인터럽트 | `taskset -c 0 insmod` + 타이머는 init에서만 PINNED로 시작, `irqaffinity=0` |
-| 1 | `baseball` (게임 + 물리 판정) | `taskset -c 1` |
-| 2 | `stadium` (렌더러) | `taskset -c 2` |
-| 3 | `stadium`의 기대 타율 스레드 | `pthread_setaffinity_np` |
+| 1 | `baseball` 게임 스레드 (상태머신 + 물리 판정 + AI) | `pthread_setaffinity_np` (main.c) |
+| 2 | `baseball` 렌더 스레드 (raylib, HDMI) | `pthread_setaffinity_np` (main.c) |
+| 3 | 기대 타율 스레드 | `pthread_setaffinity_np` (montecarlo.c) |
+
+프로그램은 `baseball` 하나다. 게임 스레드는 버튼·엔코더 `read()`에서 잠들고, 렌더 스레드는 절대 기다리지 않는다.
+둘 사이는 소켓이 아니라 `app/screen.c`의 공유 구조체 + mutex + condvar.
 
 부팅 옵션 `isolcpus=1-3 irqaffinity=0` (`docs/rpi-setup.md`).
 
@@ -48,18 +52,29 @@ docs/      guide-A.md  guide-B.md  guide-C.md  (담당별 구현 가이드)
 ```sh
 make -C app test          # 카운트·진루·점수 (B)
 make -C app sim           # 물리 엔진 결과 표 (B)
+make -C app ai            # AI 난이도별 타율 표 (B)
 make -C stadium && ./stadium/stadium --demo     # 3D 화면 (C, raylib 필요)
+./stadium/stadium --fake  # sim.c 진짜 타구를 우편함으로 (게임 스레드 흉내)
+```
+
+PC에서 크로스 컴파일 → 파이로 (실습과 같은 방식):
+
+```sh
+source ~/linux/envsetup
+make -C driver && make -C test
+scp driver/*.ko test/test_* pi@192.168.200.100:~/bb/
 ```
 
 라즈베리파이 (처음이면 `docs/rpi-setup.md`):
 
 ```sh
-make -C driver && ./scripts/load.sh
-make -C app && make -C test
-make -C stadium PLATFORM=DRM RAYLIB_DIR=~/raylib/src
-./scripts/run.sh -v       # -i 3 : 3이닝, -v : 투구마다 로그, --no-screen : 화면 없이
+./scripts/load.sh
+make -C app RAYLIB_DIR=~/raylib/src    # 화면 없이: make -C app SCREEN=0
+./scripts/run.sh -v       # -i 3 : 3이닝, -v : 투구마다 로그, -n : 화면 없이
 ./scripts/unload.sh
 ```
+
+시작 화면에서 버튼1 = EASY, 버튼2 = HARD. 종료는 화면에서 ESC 또는 Ctrl+C.
 
 ## 핀 배치 (BCM)
 
@@ -79,8 +94,8 @@ LED 비트: Q0·Q1 스트라이크, Q2·Q3 아웃, Q4·Q5·Q6 1·2·3루, Q7 구
 
 | 담당 | 이름 | 드라이버 | 확장에서 맡는 것 | 가이드 |
 | --- | --- | --- | --- | --- |
-| A | 이  준 | bb_button, bb_buzzer | 통합(main.c), 렌더러 연결(link.c), 실험 1·2 | `docs/guide-A.md` |
-| B | 최한음 | bb_encoder | 물리 엔진(sim.c), 게임 규칙(game.c), 인코더 실험 모드 | `docs/guide-B.md` |
+| A | 이  준 | bb_button, bb_buzzer | 통합(main.c, 스레드 구성), 우편함(screen.c), 실험 1·2 | `docs/guide-A.md` |
+| B | 최한음 | bb_encoder | 물리 엔진(sim.c), 게임 규칙(game.c), AI(ai.c), 인코더 실험 모드 | `docs/guide-B.md` |
 | C | 강현찬 | bb_led, bb_lcd | LED·LCD 출력, 3D 중계 화면(stadium/), 실험 3·4 | `docs/guide-C.md` |
 
 코드 안의 `TODO(A)`, `TODO(B)`, `TODO(C)`가 각자 구현할 부분이다. 지금 상태로도 전부 빌드된다.
@@ -88,17 +103,19 @@ LED 비트: Q0·Q1 스트라이크, Q2·Q3 아웃, Q4·Q5·Q6 1·2·3루, Q7 구
 ## 구현 원칙
 
 - GPIO는 BCM2711 레지스터(GPFSEL·GPSET·GPCLR·GPLEV)를 ioremap으로 직접 제어한다. gpiod·WiringPi, 커널 기존 GPIO/SPI/I2C 드라이버는 쓰지 않는다.
+- 장치는 한 번에 한 프로그램만 연다 (실습 7주차 방식: `atomic_cmpxchg`로 단독 열기, 이미 열려 있으면 `-EBUSY`).
 - 판정 시각 t0(부저)·t1(인코더)은 둘 다 커널에서 `ktime_get_ns()`로 찍는다.
 - 드라이버 타이머는 **init에서 한 번만** `HRTIMER_MODE_REL_PINNED`로 시작한다. read/write/ioctl에서 다시 걸지 않는다 (호출한 코어로 옮겨 가므로).
 - 물리 계산은 `app/sim.c` 한 곳에서만. 렌더러는 받은 궤적을 재생만 한다.
-- 렌더러는 선택 연결이다. 없거나 죽어도 게임은 LED·LCD로 계속된다.
+- 화면은 선택이다. 렌더 스레드가 없으면(`-n`, `SCREEN=0`) 게임은 LED·LCD로 똑같이 돈다.
+- AI는 반칙하지 않는다. 사람이 고른 구종을 모르고, 사람과 같은 입력을 만들어 같은 `judge()`를 거친다.
 
 ## 협업 규칙
 
 - `main`에 직접 push하지 않는다. 브랜치(`feat/bb-button`, `fix/lcd-init` …) → PR → **다른 팀원 1명 리뷰** 후 merge.
 - PR 리뷰 = 3차 면담 대비. 리뷰어는 "이 코드를 면담에서 설명할 수 있는가"를 기준으로 본다.
 - 막힌 문제는 Issue(작업 일지 템플릿)로 남긴다 → 제출용 `docs/worklog.md`로 옮긴다.
-- `include/bb_ioctl.h`, `include/bb_pins.h`는 3명, `include/bb_stadium.h`는 A·C가 같이 확인한다.
+- `include/bb_ioctl.h`, `include/bb_pins.h`는 3명, `app/screen.h`는 A·C가 같이 확인한다.
 
 ## 일정
 
@@ -107,8 +124,9 @@ LED 비트: Q0·Q1 스트라이크, Q2·Q3 아웃, Q4·Q5·Q6 1·2·3루, Q7 구
 | 12/2 (수) ~ 12/5 (토) | 각자 드라이버. B는 노트북에서 sim.c, C는 노트북에서 3D 구장 |
 | 12/6 (일) 팀 작업일 1 | 회로 합치기, 드라이버 동시 로드, 파이에서 raylib DRM 확인, 발열 측정 |
 | 12/8 (화) 2차 면담 | 드라이버 단독 동작 + 물리 엔진 결과 표 + 3D 구장 화면 |
-| 12/9 (수) ~ 12/11 (금) | 게임↔렌더러 연결, 공 추적 카메라, 실험 도구 |
+| 12/9 (수) | 2차 면담 결정: 2인 대전·소켓 → **1인 AI 대전 + 한 프로그램(스레드)** 으로 변경 |
+| 12/9 (수) ~ 12/11 (금) | AI 밸런스(B), 스레드 통합 파이 확인(A), 공 추적 카메라·기대 타율(C), 실험 도구 |
 | 12/12 (토) 팀 작업일 2 | 전체 통합, 1이닝 완주, 실험 1~4 측정 |
 | 12/13 (일) | 코드 리뷰 데이, README·작업 일지에 실험 그래프 |
 | 12/14 (월) | 제출 |
-| 12/15 (화) 3차 면담 | 시연: 대전 + 중계 화면 + 부하 속 판정 정확도 그래프 |
+| 12/15 (화) 3차 면담 | 시연: AI 대전 + 중계 화면 + 부하 속 판정 정확도 그래프 |

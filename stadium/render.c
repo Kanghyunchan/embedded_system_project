@@ -1,0 +1,193 @@
+/*
+ * render.c - HDMI 중계 화면 루프 (렌더 스레드)               담당: C
+ *
+ * 게임에서는 baseball의 렌더 스레드(코어 2)가 render_run()을 부른다 (app/main.c).
+ * 노트북 단독 개발은 stadium/main.c (./stadium --demo, --fake).
+ *
+ * 프레임마다: 우편함 확인(screen_poll) → 장면 시간 진행 → 그리기.
+ * 타구를 꺼내면 바로 재생 시간을 알리고(screen_anim_len), 재생이 끝나면 한 번 screen_anim_done.
+ * 이 루프는 절대 기다리지 않는다: 우편함은 잠그고 복사만, 기대 타율은 다른 스레드(코어 3).
+ * 1초마다 stderr에 fps와 최악 프레임 시간을 찍는다 (실험 3).
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <termios.h>
+#include <unistd.h>
+#include "stadium.h"
+
+static const char *miss_text(int32_t r)
+{
+	switch (r) {
+	case R_WHIFF:	return "SWING AND MISS";
+	case R_LOOKING:	return "LOOKING STRIKE";
+	case R_EARLY:	return "EARLY SWING";
+	case R_FOUL:	return "FOUL BALL";
+	}
+	return "";
+}
+
+static const char *hit_text(int32_t r)
+{
+	switch (r) {
+	case R_SINGLE:		return "SINGLE";
+	case R_DOUBLE:		return "DOUBLE";
+	case R_TRIPLE:		return "TRIPLE";
+	case R_HOMER:		return "HOME RUN!";
+	case R_OUT_FLY:		return "FLY OUT";
+	case R_OUT_GROUND:	return "GROUND OUT";
+	case R_FOUL:		return "FOUL BALL";
+	}
+	return "";
+}
+
+static void draw_hud(const struct scene *sc, float t, float mc_avg, int mc_ok)
+{
+	/*
+	 * 점수·이닝·카운트·주자는 그리지 않는다: LCD·LED의 몫이다 (설계 문서 "보여주지 않을 것").
+	 * 화면은 타구 정보만: 누가 치는지, 비거리, 타구 속도, 발사각, 결과 문구, 기대 타율.
+	 */
+	DrawText(sc->batter ? "AI AT BAT" : "YOU AT BAT", SCREEN_W - 230, 24, 28,
+		 sc->batter ? ORANGE : SKYBLUE);
+	if (sc->mode == SC_HIT && t >= sc->hit.hang_s) {
+		DrawText(hit_text(sc->hit.r), 40, 40, 56, RAYWHITE);
+		DrawText(TextFormat("%.0f m   %.0f km/h   %.0f deg",
+				    sc->hit.dist_m, sc->hit.v0 * 3.6f, sc->hit.theta_deg),
+			 40, 104, 28, RAYWHITE);
+		if (mc_ok)
+			DrawText(TextFormat("same swing x10000: hit %.0f%%", mc_avg * 100.0f),
+				 40, 140, 24, LIGHTGRAY);
+	} else if (sc->mode == SC_MISS) {
+		DrawText(miss_text(sc->miss), 40, 40, 56, RAYWHITE);
+	}
+	/* TODO(C): 결과 문구 연출(크기·색), 홈런이면 "REPLAY" 표시 */
+}
+
+/* 우편함 이벤트 → 장면. 예전 net_poll()이 메시지마다 하던 일 */
+void scene_apply(struct scene *sc, const struct screen_event *ev, double now)
+{
+	sc->seq = ev->seq;
+	sc->batter = ev->batter;
+	switch (ev->type) {
+	case EV_READY:
+		sc->mode = SC_WAIT;
+		break;
+	case EV_HIT:
+		sc->hit = ev->hit;
+		sc->pitch = ev->pitch;
+		sc->err_ms = ev->err_ms;
+		sc->clicks = ev->clicks;
+		sc->mode = SC_HIT;
+		sc->done_sent = 0;
+		sc->t_start = now;
+		sc->anim_len_s = scene_anim_len(&sc->hit);
+		/* 게임 스레드가 이 값 + 2초까지만 기다린다. 실제 재생 시간과 같아야 한다 */
+		screen_anim_len(ev->seq, (uint32_t)(sc->anim_len_s * 1000.0f));
+		break;
+	case EV_MISS:
+		sc->mode = SC_MISS;
+		sc->miss = ev->result;
+		sc->t_start = now;
+		break;
+	}
+}
+
+/*
+ * raylib DRM 모드는 InitWindow에서 터미널(stdin)의 ISIG를 꺼서 Ctrl+C가 시그널이 되지 않게 한다
+ * (키 입력을 직접 읽으려고). 그러면 baseball을 Ctrl+C로 끌 수 없다 (2026-12-02 작업 일지 ⑥).
+ * ISIG만 다시 켠다: Ctrl+C → SIGINT → 게임 스레드가 받아서 정리하고 끝낸다.
+ * 나머지 설정(에코 끄기 등)은 raylib 것을 그대로 두고, CloseWindow가 원래대로 되돌린다.
+ */
+static void keep_ctrl_c(void)
+{
+	struct termios t;
+
+	if (isatty(STDIN_FILENO) && tcgetattr(STDIN_FILENO, &t) == 0) {
+		t.c_lflag |= ISIG;
+		tcsetattr(STDIN_FILENO, TCSANOW, &t);
+	}
+}
+
+int render_run(int demo, long max_frames, const char *shot)
+{
+	static struct scene sc;		/* struct hit 포함 약 13KB: 스레드 스택 대신 static */
+	static struct screen_event ev;
+	Camera3D cam;
+	double demo_next_t = 0, fps_t0;
+	float worst_ms = 0, mc_avg = 0;
+	int frames = 0, mc_ok = 0;
+	long total_frames = 0;
+
+	memset(&sc, 0, sizeof(sc));
+	sc.mode = SC_WAIT;
+
+	SetTraceLogLevel(LOG_WARNING);
+	InitWindow(SCREEN_W, SCREEN_H, "stadium");
+	SetTargetFPS(TARGET_FPS);
+	keep_ctrl_c();
+	camera_init(&cam);
+	mc_start();
+	fps_t0 = GetTime();
+
+	while (!WindowShouldClose() && !screen_quit_requested() &&
+	       (max_frames < 0 || total_frames++ < max_frames)) {
+		double now = GetTime();
+		float t;
+
+		if (demo) {
+			if (now >= demo_next_t) {
+				demo_next(&sc);
+				sc.t_start = now;
+				demo_next_t = now + 3.0;
+			}
+		} else if (screen_poll(&ev)) {
+			scene_apply(&sc, &ev, now);
+			if (sc.mode == SC_HIT) {
+				mc_ok = 0;
+				mc_request(sc.pitch, sc.err_ms, sc.clicks);
+			}
+		}
+
+		t = (float)(now - sc.t_start);
+		if (sc.mode == SC_HIT && !sc.done_sent && t >= sc.anim_len_s) {
+			if (!demo)
+				screen_anim_done(sc.seq);
+			sc.done_sent = 1;
+		}
+		if (mc_result(&mc_avg))
+			mc_ok = 1;
+		camera_update(&cam, &sc, t);
+
+		BeginDrawing();
+		ClearBackground((Color){ 18, 24, 38, 255 });
+		BeginMode3D(cam);
+		field_draw();
+		fielders_draw(&sc, t);
+		if (sc.mode == SC_HIT) {
+			Vector3 b = ball_at(&sc.hit, t);
+
+			DrawSphere(b, 0.6f, RAYWHITE);			/* 실제보다 크게: 화면에서 보이도록 */
+			DrawCylinder((Vector3){ b.x, 0.02f, b.z }, 0.7f, 0.7f, 0.01f, 12,
+				     (Color){ 0, 0, 0, 90 });		/* 바닥 그림자 */
+			/* TODO(C): 궤적 꼬리 - path[0..현재]를 DrawLine3D로 */
+		}
+		EndMode3D();
+		draw_hud(&sc, t, mc_avg, mc_ok);
+		EndDrawing();
+
+		/* 실험 3: 1초마다 fps와 가장 느린 프레임 */
+		frames++;
+		if (GetFrameTime() * 1000.0f > worst_ms)
+			worst_ms = GetFrameTime() * 1000.0f;
+		if (now - fps_t0 >= 1.0) {
+			fprintf(stderr, "fps=%d worst_frame=%.1fms\n", frames, worst_ms);
+			frames = 0;
+			worst_ms = 0;
+			fps_t0 = now;
+		}
+	}
+	if (shot)
+		TakeScreenshot(shot);
+	CloseWindow();
+	return 0;
+}
