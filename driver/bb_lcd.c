@@ -9,6 +9,7 @@
  * 명령마다 기다려야 해서 잠들 수 있는 프로세스 문맥(init, write)에서만 동작한다.
  */
 #include <linux/module.h>
+#include <linux/atomic.h>
 #include <linux/fs.h>
 #include <linux/cdev.h>
 #include <linux/device.h>
@@ -165,8 +166,40 @@ static long lcd_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 	}
 }
 
+/*
+ * 단독 열기 (실습 7주차 led.c와 같은 방식)
+ * 한 번에 한 프로그램만 연다. 게임(baseball)이 열고 있는데 테스트 프로그램을 또 실행하면
+ * open()이 -EBUSY로 실패한다 → 두 프로그램이 같은 장치를 동시에 쓰며 섞이는 일이 없다.
+ * atomic_cmpxchg: "값이 NOT_USED면 EXCLUSIVE_OPEN으로 바꾸고 이전 값을 돌려준다"를 한 번에(원자적으로) 한다.
+ * 읽고-비교하고-쓰기가 쪼개지면 두 프로그램이 동시에 열 때 둘 다 통과할 수 있다.
+ */
+enum {
+	CDEV_NOT_USED = 0,
+	CDEV_EXCLUSIVE_OPEN = 1,
+};
+
+static atomic_t already_open = ATOMIC_INIT(CDEV_NOT_USED);
+
+static int lcd_open(struct inode *inode, struct file *file)
+{
+	if (atomic_cmpxchg(&already_open, CDEV_NOT_USED, CDEV_EXCLUSIVE_OPEN))
+		return -EBUSY;
+	/* 쓰는 동안 rmmod 방지 (fops.owner = THIS_MODULE도 같은 일을 한다. 실습과 같이 명시) */
+	try_module_get(THIS_MODULE);
+	return 0;
+}
+
+static int lcd_release(struct inode *inode, struct file *file)
+{
+	atomic_set(&already_open, CDEV_NOT_USED);	/* 다음 사용자가 열 수 있게 */
+	module_put(THIS_MODULE);
+	return 0;
+}
+
 static const struct file_operations bb_fops = {
 	.owner		= THIS_MODULE,
+	.open		= lcd_open,
+	.release	= lcd_release,
 	.write		= lcd_write,
 	.unlocked_ioctl	= lcd_ioctl,
 };

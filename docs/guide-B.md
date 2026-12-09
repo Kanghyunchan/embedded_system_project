@@ -82,6 +82,13 @@
 
 `sim.c`의 난수 상태(`rng_state`)가 전역이라 C의 기대 타율 스레드와 실험 4(스레드 3개)에서 결과가 섞인다. `sim_swing()`이 상태를 지역 변수로 들고 다니게 바꾸고(예: 내부 함수에 `uint32_t *rng` 전달), `test_sim`이 계속 통과하는지 확인한다.
 
+## 단독 열기 (open/release) - 12/9 추가, 5개 드라이버 공통
+
+실습 7주차 `led.c`와 같은 코드. `already_open`을 `atomic_cmpxchg(&already_open, CDEV_NOT_USED, CDEV_EXCLUSIVE_OPEN)`로 바꿔 보고, 이미 열려 있으면 `-EBUSY`. `release`에서 `atomic_set`으로 되돌린다.
+- 왜 atomic: "읽고 → 비교하고 → 쓰기"가 쪼개지면 두 프로그램이 동시에 열 때 둘 다 통과한다. cmpxchg는 한 명령으로 한다.
+- `try_module_get`/`module_put`: 열려 있는 동안 rmmod 방지. `fops.owner = THIS_MODULE`도 같은 일을 하므로 실습처럼 명시만 한 것.
+- 확인: 게임 실행 중 `sudo ./test/test_led` → `Device or resource busy`.
+
 ## 면담 설명 포인트
 
 - 쿼드러처 디코딩 표와 바운스를 거르는 원리, 4전이 = 1클릭

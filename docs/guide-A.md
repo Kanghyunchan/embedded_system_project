@@ -72,6 +72,13 @@
 - **부하 코어를 지정한다**: 격리를 켠 채 `stress-ng`를 그냥 돌리면 코어 0에만 부하가 걸린다.
 - 200ms 간격 1,000회 ≈ 3~4분. 조건 사이에 식힌다.
 
+## 단독 열기 (open/release) - 12/9 추가, 5개 드라이버 공통
+
+실습 7주차 `led.c`와 같은 코드. `already_open`을 `atomic_cmpxchg(&already_open, CDEV_NOT_USED, CDEV_EXCLUSIVE_OPEN)`로 바꿔 보고, 이미 열려 있으면 `-EBUSY`. `release`에서 `atomic_set`으로 되돌린다.
+- 왜 atomic: "읽고 → 비교하고 → 쓰기"가 쪼개지면 두 프로그램이 동시에 열 때 둘 다 통과한다. cmpxchg는 한 명령으로 한다.
+- `try_module_get`/`module_put`: 열려 있는 동안 rmmod 방지. `fops.owner = THIS_MODULE`도 같은 일을 하므로 실습처럼 명시만 한 것.
+- 확인: 게임 실행 중 `sudo ./test/test_led` → `Device or resource busy`.
+
 ## 면담 설명 포인트
 
 - 디바운스를 하드웨어(RC)가 아니라 소프트웨어(5ms 유지)로 한 이유

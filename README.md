@@ -103,6 +103,7 @@ LED 비트: Q0·Q1 스트라이크, Q2·Q3 아웃, Q4·Q5·Q6 1·2·3루, Q7 구
 ## 구현 원칙
 
 - GPIO는 BCM2711 레지스터(GPFSEL·GPSET·GPCLR·GPLEV)를 ioremap으로 직접 제어한다. gpiod·WiringPi, 커널 기존 GPIO/SPI/I2C 드라이버는 쓰지 않는다.
+- 장치는 한 번에 한 프로그램만 연다 (실습 7주차 방식: `atomic_cmpxchg`로 단독 열기, 이미 열려 있으면 `-EBUSY`).
 - 판정 시각 t0(부저)·t1(인코더)은 둘 다 커널에서 `ktime_get_ns()`로 찍는다.
 - 드라이버 타이머는 **init에서 한 번만** `HRTIMER_MODE_REL_PINNED`로 시작한다. read/write/ioctl에서 다시 걸지 않는다 (호출한 코어로 옮겨 가므로).
 - 물리 계산은 `app/sim.c` 한 곳에서만. 렌더러는 받은 궤적을 재생만 한다.

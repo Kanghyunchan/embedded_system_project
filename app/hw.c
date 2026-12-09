@@ -18,7 +18,8 @@ static int open_dev(const char *path, int flags)
 	int fd = open(path, flags);
 
 	if (fd < 0)
-		fprintf(stderr, "open %s: %s\n", path, strerror(errno));
+		fprintf(stderr, "open %s: %s%s\n", path, strerror(errno),
+			errno == EBUSY ? " (다른 프로그램이 열고 있음: test_* 또는 다른 baseball을 끄세요)" : "");
 	return fd;
 }
 

@@ -64,6 +64,13 @@
 
 `docs/experiments.md`. 실험 3은 stderr의 `fps`, `worst_frame`. 실험 4는 `--bench` (B와 sim 스레드 안전화 뒤에).
 
+## 단독 열기 (open/release) - 12/9 추가, 5개 드라이버 공통
+
+실습 7주차 `led.c`와 같은 코드. `already_open`을 `atomic_cmpxchg(&already_open, CDEV_NOT_USED, CDEV_EXCLUSIVE_OPEN)`로 바꿔 보고, 이미 열려 있으면 `-EBUSY`. `release`에서 `atomic_set`으로 되돌린다.
+- 왜 atomic: "읽고 → 비교하고 → 쓰기"가 쪼개지면 두 프로그램이 동시에 열 때 둘 다 통과한다. cmpxchg는 한 명령으로 한다.
+- `try_module_get`/`module_put`: 열려 있는 동안 rmmod 방지. `fops.owner = THIS_MODULE`도 같은 일을 하므로 실습처럼 명시만 한 것.
+- 확인: 게임 실행 중 `sudo ./test/test_led` → `Device or resource busy`.
+
 ## 면담 설명 포인트
 
 - 595 래치(ST_CP)가 있어서 시프트 중간 상태가 LED에 안 보이는 이유
