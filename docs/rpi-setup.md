@@ -26,7 +26,7 @@ isolcpus=1-3 irqaffinity=0
 
 ## 3. 콘솔 부팅 (raylib DRM 모드용)
 
-데스크톱(Wayland)이 켜져 있으면 화면 권한이 충돌해서 `stadium`이 안 뜬다.
+데스크톱(Wayland)이 켜져 있으면 화면 권한이 충돌해서 렌더 스레드(`baseball`, `stadium`)의 화면이 안 뜬다.
 
 ```sh
 sudo systemctl set-default multi-user.target   # 되돌릴 때: graphical.target
@@ -47,14 +47,14 @@ make -C ~/raylib/src PLATFORM=PLATFORM_DRM -j4
 ## 5. 전체 빌드와 실행
 
 ```sh
-make -C driver
+# 드라이버·테스트는 PC에서 크로스 컴파일해서 scp (README "빌드와 실행")
 ./scripts/load.sh                    # 코어 0에서 하나씩 insmod
-make -C app
-make -C stadium PLATFORM=DRM RAYLIB_DIR=~/raylib/src
-./scripts/run.sh -v                  # 코어 1 baseball + 코어 2 stadium
+make -C app RAYLIB_DIR=~/raylib/src  # 게임 + 렌더러가 한 프로그램 (PLATFORM 기본값 DRM)
+./scripts/run.sh -v                  # 게임 스레드 코어 1, 렌더 스레드 코어 2 (코드 안에서 고정)
 ```
 
-화면 없이: `./scripts/run.sh --no-screen`
+화면 없이: `./scripts/run.sh -n` (또는 raylib 없이 `make -C app SCREEN=0`)
+종료: ESC 또는 Ctrl+C. 로그(fps 등 stderr)는 `/tmp/baseball.log`.
 
 ## 6. 발열 확인 (방열판이 없으므로 먼저 잰다)
 

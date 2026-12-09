@@ -1,8 +1,8 @@
 /*
  * display.c - 게임 상태를 화면으로                          담당: C
  *
- * LCD 1줄: "1T A 1 : H 0"   (이닝, T=초 / B=말, 점수)
- * LCD 2줄: "2B HIT  -0.03s" (결과 + 타이밍 오차, 음수 = 빨리 침)
+ * LCD 1줄: "1T YOU 1:AI 0"  (이닝, T=초(YOU 타격) / B=말(AI 타격), 점수)
+ * LCD 2줄: "2B HIT  -0.03s"  (결과 + 타이밍 오차, 음수 = 빨리 침. AI 타석이면 AI의 오차)
  */
 #include <stdio.h>
 #include <time.h>
@@ -11,7 +11,7 @@
 
 static void line1(const struct game *g, char *buf, size_t n)
 {
-	snprintf(buf, n, "%d%c A %d : H %d", g->inning, g->half ? 'B' : 'T',
+	snprintf(buf, n, "%d%c YOU %d:AI %d", g->inning, g->half ? 'B' : 'T',
 		 g->score[0], g->score[1]);
 }
 
@@ -32,7 +32,7 @@ static unsigned char led_mask(const struct game *g)
 void show_idle(void)
 {
 	hw_led(0);
-	hw_lcd("BASEBALL GAME", "PRESS TO START");
+	hw_lcd("BASEBALL vs AI", "B1 EASY  B2 HARD");
 }
 
 void show_state(const struct game *g, const char *l2)
@@ -89,8 +89,8 @@ void show_game_over(const struct game *g)
 	if (g->score[0] == g->score[1])
 		snprintf(l2, sizeof(l2), "DRAW %d:%d", g->score[0], g->score[1]);
 	else
-		snprintf(l2, sizeof(l2), "%s WIN %d:%d",
-			 g->score[0] > g->score[1] ? "AWAY" : "HOME",
+		snprintf(l2, sizeof(l2), "%s %d:%d",
+			 g->score[0] > g->score[1] ? "YOU WIN!" : "AI WINS",
 			 g->score[0], g->score[1]);
 	hw_lcd("GAME OVER", l2);
 	hw_buzzer_play(BB_BUZ_CHANGE);

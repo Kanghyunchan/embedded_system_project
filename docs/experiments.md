@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | 1. 입력 감지 지연 | A | `test/test_latency` | 판정 시각을 커널에서 찍어야 하는 이유, 코어 분리의 효과 |
 | 2. 샘플링 주기 | A (인코더 통계는 B) | `test_latency` 마지막 줄 | 0.5ms 폴링이 부하 속에서도 유지됨 |
-| 3. 화면 성능 | C | `stadium` stderr (fps, worst_frame) | 3D 720p 60fps 유지 |
+| 3. 화면 성능 | C | 렌더 스레드 stderr (fps, worst_frame) | 3D 720p 60fps 유지 |
 | 4. 병렬 시뮬레이션 | C | `stadium --bench` | 멀티코어 가속비 |
 
 모든 측정에서 `vcgencmd measure_temp`, `vcgencmd get_throttled`를 같이 기록한다.
@@ -34,7 +34,7 @@ make -C test test_latency
 ## 실험 3: 화면 성능
 
 ```sh
-taskset -c 2 ./stadium/stadium 2> fps.log    # 게임과 같이 돌리면서
+./scripts/run.sh -v          # 게임과 같이 돌리면서 → /tmp/baseball.log
 ```
 
 1초마다 `fps=60 worst_frame=17.2ms` 형식으로 남는다. 조건 ①~④에서 각각 1분.

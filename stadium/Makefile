@@ -1,19 +1,23 @@
-# stadium - HDMI 중계 화면 (raylib)                           담당: C
+# stadium - 렌더러 단독 실행 (노트북 개발·실험 4)              담당: C
+#
+# 게임에서는 렌더러가 baseball 안의 스레드로 돈다 (app/Makefile이 이 폴더 소스를 같이 빌드).
+# 여기는 드라이버 없이 화면만 만들 때 쓴다.
 #
 # 노트북 (raylib을 패키지로 설치: Ubuntu는 소스 빌드, macOS는 brew install raylib)
-#   make                → ./stadium --demo
-#   make fake           → ./fake_game (stadium에 진짜 타구 보내기, A·B 코드 필요)
-# 라즈베리파이 (raylib을 DRM 모드로 소스 빌드, docs/rpi-setup.md)
-#   make PLATFORM=DRM   → taskset -c 2 ./stadium
+#   make      → ./stadium --demo   (가짜 포물선)
+#               ./stadium --fake   (sim.c 진짜 타구를 우편함으로)
+# 라즈베리파이
+#   make PLATFORM=DRM  → ./stadium --bench  (실험 4)
 #
 # raylib 위치가 다르면 RAYLIB_DIR=~/raylib/src 처럼 지정한다.
 
 CC       ?= gcc
 CFLAGS   ?= -Wall -Wextra -O2
-CFLAGS   += -I../include -I../app
+CFLAGS   += -I../include -I../app -I.
 PLATFORM ?= DESKTOP
 
-SRCS := main.c scene.c net.c field.c camera.c montecarlo.c demo.c ../app/sim.c
+SRCS := main.c render.c scene.c field.c camera.c montecarlo.c demo.c fake.c \
+        ../app/sim.c ../app/screen.c
 
 ifdef RAYLIB_DIR
   CFLAGS += -I$(RAYLIB_DIR)
@@ -31,15 +35,10 @@ endif
 
 all: stadium
 
-stadium: $(SRCS) stadium.h ../include/bb_stadium.h ../app/sim.h
+stadium: $(SRCS) stadium.h render.h ../app/screen.h ../app/sim.h
 	$(CC) $(CFLAGS) -o $@ $(SRCS) $(LDLIBS)
 
-fake: fake_game
-
-fake_game: fake_game.c ../app/link.c ../app/sim.c ../app/link.h ../include/bb_stadium.h
-	$(CC) $(CFLAGS) -o $@ fake_game.c ../app/link.c ../app/sim.c -lm
-
 clean:
-	rm -f stadium fake_game
+	rm -f stadium
 
-.PHONY: all fake clean
+.PHONY: all clean

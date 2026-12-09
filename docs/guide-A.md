@@ -1,4 +1,4 @@
-# 구현 가이드: A (버튼·부저·통합·렌더러 연결·실험 1·2)
+# 구현 가이드: A (버튼·부저·통합·스레드 구성·실험 1·2)
 
 > 한 줄 역할: **판정의 기준 시각 t0를 만들고, 모든 부품과 화면을 한 프로그램으로 엮는다.**
 
@@ -8,17 +8,17 @@
 | --- | --- |
 | `driver/bb_button.c` | 디바운스 (TODO(A)) |
 | `driver/bb_buzzer.c` | 패턴 재생, t0 기록 (TODO(A)) - **확장판 구조로 바뀜, 아래 참고** |
-| `app/link.c` | 렌더러 소켓 클라이언트 (TODO(A)) |
-| `app/main.c`, `app/hw.c` | 통합: 상태머신 확인, 렌더러 연결 흐름 (뼈대 완료, 실제 장치로 검증) |
+| `app/screen.c` | 게임 스레드 ↔ 렌더 스레드 우편함 (구현됨, 12/9 소켓 대체) |
+| `app/main.c`, `app/hw.c` | 통합: AI 대전 상태머신, 스레드 생성·코어 고정·종료 (구현됨, 실제 장치로 검증) |
 | `test/test_latency.c` | 실험 1·2 측정 도구 (TODO(A)) |
 | `scripts/load.sh`, `run.sh` | 파이에서 실제로 돌려 보고 고치기 |
 
 ## 일정
 
 - [ ] **12/2~12/5** 버튼·부저 드라이버 단독 동작 (`test_button`, `test_buzzer`), `link.c` 완성
-- [ ] **12/6 팀 작업일 1** 드라이버 5개 동시 로드, `baseball` 1타석, C와 `fake_game` ↔ `stadium` 연결 확인
+- [x] **12/6 팀 작업일 1** 드라이버 5개 동시 로드, `baseball` 1타석
 - [ ] **12/8 2차 면담** 버튼·부저 단독 시연, "t0를 왜 드라이버에서 찍는지" 설명
-- [ ] **12/9~12/11** `test_latency` 완성, 실험 1 조건 ①② 측정
+- [ ] **12/9~12/11** 파이에서 `baseball` 한 프로그램(게임 + 렌더 스레드)으로 1이닝 완주, `test_latency` 완성, 실험 1 조건 ①② 측정
 - [ ] **12/12 팀 작업일 2** 1이닝 완주, 실험 1 조건 ③④ + 실험 2
 - [ ] **12/13** 그래프를 README·작업 일지에
 
@@ -40,24 +40,30 @@
 - 콜백(1ms): `remain--`, 0이 되면 다음 칸(짝수 칸 켜기, 홀수 칸 끄기), 0이 나오면 끝.
 - 확인: `sudo ./test/test_buzzer` → 6개 패턴이 귀로 구분되고 투구 신호의 t0가 매번 바뀜.
 
-## 3. 렌더러 연결 (`link.c`)
+## 3. 한 프로그램, 스레드 둘 (`main.c`, `screen.c`) - 12/9 변경
 
-원칙: **렌더러는 선택이다. 어떤 실패도 게임을 멈추거나 죽이지 않는다.**
+2차 면담 뒤 결정: 네트워크(소켓) 기능을 빼고 1인 AI 대전으로. 예전 `link.c`(클라이언트)·`net.c`(서버)·`bb_stadium.h`는 삭제했다.
 
-- `link_init()`에서 SIGPIPE 무시(구현됨). 렌더러가 죽은 뒤 `send()`해도 baseball이 안 죽는다.
-- `link_try_connect()`: 논블로킹 소켓으로 `connect()`, 실패하면 조용히 닫기. 투구마다 불리므로 렌더러를 나중에 켜도 붙는다.
-- `send_msg()`: `send(..., MSG_NOSIGNAL)` 실패 = 렌더러 사라짐 → 닫기.
-- `link_wait_anim()`: ANIM_LEN을 받으면 그 시간 + 2초까지 ANIM_DONE을 기다린다. **seq가 다른 메시지는 버린다** (지난 타석의 늦은 응답).
-- 확인 (노트북에서 가능):
-  1. `./stadium/stadium` (C의 net.c가 끝난 뒤) + `make -C stadium fake && ./stadium/fake_game` → 타구가 화면에 나옴
-  2. 재생 중에 stadium을 Ctrl+C → fake_game이 죽지 않고 "stadium 없음" 출력
-  3. stadium을 다시 켜기 → 다음 타구부터 다시 나옴
+| | 예전 | 지금 |
+| --- | --- | --- |
+| 게임 | `baseball` 프로세스 (taskset 코어 1) | `baseball`의 메인 스레드 (`pin_self(1)`) |
+| 화면 | `stadium` 프로세스 (taskset 코어 2) | `baseball`의 렌더 스레드 (`render_thread` → `render_run`) |
+| 둘 사이 | 유닉스 소켓, 메시지 직렬화, 재접속 | `screen.c` 전역 구조체 + mutex + condvar |
 
-## 4. 통합 (`main.c`)
+- **왜 스레드를 둘로 나누나**: 게임 스레드는 버튼·엔코더 `read()`에서 잠든다. 같은 스레드에서 그리면 기다리는 동안 화면이 멈춘다. raylib은 `InitWindow`를 부른 스레드에서만 그릴 수 있어서 렌더 스레드가 창을 처음부터 끝까지 맡는다.
+- **우편함 (`screen.c`)**: 게임 → 렌더는 `screen_ready/hit/miss`가 구조체에 덮어쓰고 `ev_new = 1`. 렌더는 매 프레임 `screen_poll`로 잠그고 복사만 하고 바로 놓는다. 렌더 → 게임은 `screen_anim_len`, `screen_anim_done`이 값을 쓰고 `pthread_cond_broadcast`.
+- **`screen_wait_anim`**: 500ms 안에 재생 시간이 오면 그 시간 + 2초까지 `pthread_cond_timedwait`. condvar 시계를 `CLOCK_MONOTONIC`으로 바꿔 둔다(시스템 시각이 바뀌어도 대기 시간이 안 틀어짐).
+- **종료**: Ctrl+C → 핸들러는 플래그만 세운다(시그널 핸들러에서 mutex 금지). `SA_RESTART`를 안 줘서 잠든 `read()`가 EINTR로 돌아온다. ESC → 렌더 스레드가 `screen_request_quit()` 후 `pthread_kill(게임 스레드, SIGUSR1)`로 깨운다. 렌더 스레드는 시그널을 막은 채 만들어서 시그널은 항상 게임 스레드로 간다.
+- 확인 (노트북): `make -C stadium && ./stadium/stadium --fake` → `fake.c`가 게임 스레드처럼 우편함에 타구를 넣는다. 화면에 재생되고, 재생이 끝난 뒤에 다음 타석이 오면 양쪽이 맞는 것.
 
-- 흐름: 투구 대기 → `link_ready` → 버튼 → ENC_FLUSH → 랜덤 지연 → 부저 → poll → `judge()`(B의 물리 엔진) → LCD·LED 즉시 → `link_hit` + `link_wait_anim` 또는 `link_miss`.
-- `-v` 로그로 매 투구 t0, t1, 오차, 클릭 수, 타구 값을 본다. B의 밸런스 조정 자료가 된다.
-- 렌더러 없이 `./scripts/run.sh --no-screen`으로 1이닝이 끝까지 가는 것이 먼저다.
+## 4. 통합 (`main.c`) - AI 대전 흐름
+
+- IDLE: 버튼1 = EASY, 버튼2 = HARD → `ai_init`.
+- 초(`half 0`, YOU 타격): `ai_choose_pitch` → 랜덤 지연 → 부저(t0) → 엔코더 → `judge()`.
+- 말(`half 1`, YOU 투구): 버튼으로 구종 → 랜덤 지연 → 부저 → `ai_swing`이 만든 오차만큼 실제로 기다렸다가 `judge()`. AI가 안 치거나 1.2초보다 늦으면 루킹.
+- 결과 뒤: LCD·LED 즉시 → `screen_hit` + `screen_wait_anim` 또는 `screen_miss`.
+- `-v` 로그: `YOU bat` / `AI bat`, 구종, 오차, 클릭 수, 타구 값. B의 밸런스 자료.
+- `./scripts/run.sh -n`(화면 없이)으로 1이닝이 끝까지 가는 것이 먼저다.
 
 ## 5. 실험 1·2 (`test_latency.c`)
 
@@ -72,4 +78,6 @@
 - t0를 응용이 아니라 드라이버에서, 그것도 `bb_set` 바로 다음 줄에서 찍는 이유 (실험 1 그래프로)
 - spinlock + `irqsave`를 쓴 이유 (콜백이 인터럽트 문맥이라 mutex 불가)
 - 타이머를 init에서만 시작하는 이유 (PINNED는 호출한 코어에 붙음)
-- 렌더러가 죽어도 게임이 계속되는 구조 (SIGPIPE, 재연결, seq)
+- 소켓 두 프로세스 → 스레드 둘로 바꾼 이유와 대가 (직렬화·재접속이 사라진 대신 공유 데이터 경쟁 → mutex)
+- 드라이버는 spinlock, 응용은 mutex + condvar인 이유 (hrtimer 콜백은 잠들 수 없음, 게임 스레드는 잠들어야 함)
+- Ctrl+C·ESC로 잠든 `read()`를 깨워 끝내는 방법 (SA_RESTART 없음, pthread_kill, 시그널 마스크)
