@@ -23,7 +23,7 @@ make -C test test_latency
 | 조건 | 부팅 옵션 | 부하 (다른 터미널) | 측정 |
 | --- | --- | --- | --- |
 | ① 게임만 | 격리 | 없음 | `taskset -c 1 ./test/test_latency 1000 > c1.csv` |
-| ② + 화면 | 격리 | `taskset -c 2 ./stadium/stadium --demo` | `... > c2.csv` |
+| ② + 화면 | 격리 | `taskset -c 2 ./stadium/stadium --demo` (렌더러 단독 빌드, rpi-setup 5절) | `... > c2.csv` |
 | ③ 전 코어 부하 | **격리 없음** | `stress-ng --cpu 4` | `... > c3.csv` |
 | ④ 응용 코어 부하 | 격리 | `taskset -c 1-3 stress-ng --cpu 3` | `... > c4.csv` |
 

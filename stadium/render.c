@@ -12,6 +12,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <termios.h>
+#include <unistd.h>
 #include "stadium.h"
 
 static const char *miss_text(int32_t r)
@@ -90,6 +92,22 @@ void scene_apply(struct scene *sc, const struct screen_event *ev, double now)
 	}
 }
 
+/*
+ * raylib DRM 모드는 InitWindow에서 터미널(stdin)의 ISIG를 꺼서 Ctrl+C가 시그널이 되지 않게 한다
+ * (키 입력을 직접 읽으려고). 그러면 baseball을 Ctrl+C로 끌 수 없다 (2026-12-02 작업 일지 ⑥).
+ * ISIG만 다시 켠다: Ctrl+C → SIGINT → 게임 스레드가 받아서 정리하고 끝낸다.
+ * 나머지 설정(에코 끄기 등)은 raylib 것을 그대로 두고, CloseWindow가 원래대로 되돌린다.
+ */
+static void keep_ctrl_c(void)
+{
+	struct termios t;
+
+	if (isatty(STDIN_FILENO) && tcgetattr(STDIN_FILENO, &t) == 0) {
+		t.c_lflag |= ISIG;
+		tcsetattr(STDIN_FILENO, TCSANOW, &t);
+	}
+}
+
 int render_run(int demo, long max_frames, const char *shot)
 {
 	static struct scene sc;		/* struct hit 포함 약 13KB: 스레드 스택 대신 static */
@@ -106,6 +124,7 @@ int render_run(int demo, long max_frames, const char *shot)
 	SetTraceLogLevel(LOG_WARNING);
 	InitWindow(SCREEN_W, SCREEN_H, "stadium");
 	SetTargetFPS(TARGET_FPS);
+	keep_ctrl_c();
 	camera_init(&cam);
 	mc_start();
 	fps_t0 = GetTime();

@@ -51,6 +51,12 @@ make -C ~/raylib/src PLATFORM=PLATFORM_DRM -j4
 ./scripts/load.sh                    # 코어 0에서 하나씩 insmod
 make -C app RAYLIB_DIR=~/raylib/src  # 게임 + 렌더러가 한 프로그램 (PLATFORM 기본값 DRM)
 ./scripts/run.sh -v                  # 게임 스레드 코어 1, 렌더 스레드 코어 2 (코드 안에서 고정)
+make -C stadium PLATFORM=DRM RAYLIB_DIR=~/raylib/src   # 렌더러 단독: 실험 1 조건 ②의 부하, 실험 4 --bench
+```
+
+코어 확인 (게임 실행 중 다른 터미널):
+```sh
+ps -L -o tid,psr,comm -p $(pgrep baseball)   # psr: 스레드가 지금 도는 코어 (1, 2, 3)
 ```
 
 화면 없이: `./scripts/run.sh -n` (또는 raylib 없이 `make -C app SCREEN=0`)
