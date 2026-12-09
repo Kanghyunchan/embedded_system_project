@@ -28,7 +28,7 @@
 #define SIM_THETA_FULL	26.0f
 #define SIM_THETA_CURVE	(-4.0f)	/* 변화구는 발사각 -4° */
 #define SIM_THETA_PER_MS 0.15f	/* θ = 기준각 + 0.15 × e */
-#define SIM_PHI_PER_MS	(-0.3f)	/* φ = -0.3 × e */
+#define SIM_PHI_PER_MS	(-0.27f)	/* φ = -0.27 × e. 파울 경계 약 ±167ms (-0.3이면 150ms라 파울이 너무 많았다) */
 #define SIM_FOUL_DEG	45.0f
 #define SIM_NOISE_DEG	3.0f	/* θ, φ에 ±3° 잡음 */
 
@@ -51,8 +51,8 @@
 #define SIM_RUN_MPS	7.0f	/* 수비 달리기 속도 */
 #define SIM_REACH_M	1.5f	/* 팔 길이 */
 
-#define SIM_SINGLE_S	4.0f	/* 수비가 공을 잡기까지 4초 미만 = 1루타 */
-#define SIM_DOUBLE_S	6.0f	/* 4~6초 = 2루타, 6초 이상 = 3루타 */
+#define SIM_SINGLE_S	3.4f	/* 수비가 공을 잡기까지 3.4초 미만 = 1루타 */
+#define SIM_DOUBLE_S	4.2f	/* 3.4~4.2초 = 2루타, 그 이상 = 3루타 (4.0/6.0이면 2·3루타가 거의 안 나왔다) */
 
 #define SIM_NFIELDERS	9
 
