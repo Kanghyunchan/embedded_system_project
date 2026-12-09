@@ -67,7 +67,7 @@ make -C stadium PLATFORM=DRM RAYLIB_DIR=~/raylib/src
 | --- | --- | --- | --- |
 | 버튼 | 직구 / 변화구 | 19 / 26 | 외부 10kΩ 풀업(3V3), 누르면 LOW |
 | 액티브 부저 | + | 12 | − → GND (부저 단품이면 트랜지스터로 구동) |
-| 로터리 인코더 | CLK / DT | 20 / 21 | + → 3V3 (5V 금지), SW 비움 |
+| 로터리 인코더 | CLK / DT | 4 / 13 | + → 3V3 (5V 금지), SW 비움 |
 | 74HC595 → LED 8개 | DS / SH_CP / ST_CP | 17 / 5 / 6 | VCC·MR → 3V3, GND·OE → GND, 각 LED 220Ω |
 | LCD1602 (4비트) | RS / E | 27 / 22 | VDD 5V, RW → GND, V0 → 가변저항 |
 | LCD1602 (4비트) | D4 / D5 / D6 / D7 | 25 / 24 / 23 / 18 | D0~D3 비움 |
