@@ -48,25 +48,48 @@ int main(int argc, char **argv)
 	printf("i,kernel_us,user_us\n");
 
 	for (int i = 0; i < n; i++) {
-		/*
-		 * TODO(A): 한 번 측정
-		 *  1. ioctl(fe, ENC_FLUSH)
-		 *  2. 패턴 BB_BUZ_PITCH 1바이트 write(fb, ...)
-		 *  3. poll(fe, POLLIN, 500) → 깨어나자마자 t_user = now_ns()   ← 다른 일보다 먼저
-		 *     0(타임아웃)이면 배선·test_pin 확인 메시지를 stderr로 내고 continue
-		 *  4. read(fe, &struct enc_swing) → t1 = s.t_first_ns
-		 *  5. ioctl(fb, BUZ_GET_T0, &t0)
-		 *  6. printf("%d,%.1f,%.1f\n", i, (t1 - t0) / 1e3, (t_user - t0) / 1e3)
-		 *  7. usleep(INTERVAL_MS * 1000)
-		 */
-		(void)now_ns;
-		break;
+		unsigned char p = BB_BUZ_PITCH;
+		struct pollfd pfd = { .fd = fe, .events = POLLIN };
+		struct enc_swing s;
+		uint64_t t_user, t0 = 0;
+		int r;
+
+		ioctl(fe, ENC_FLUSH);			/* 지난 측정의 이벤트 버리기 */
+		if (write(fb, &p, 1) != 1) {		/* 투구 신호 → 부저 드라이버가 켜고 t0 기록 */
+			perror("buzzer write");
+			return 1;
+		}
+		r = poll(&pfd, 1, 500);
+		t_user = now_ns();			/* 깨어나자마자 찍는다 (다른 일보다 먼저) */
+		if (r <= 0) {
+			fprintf(stderr, "%d: 감지 못 함 - GPIO12─1kΩ─GPIO16 배선, TEST_PIN=16 로드 확인\n", i);
+			usleep(INTERVAL_MS * 1000);
+			continue;
+		}
+		if (read(fe, &s, sizeof(s)) != (ssize_t)sizeof(s)) {
+			perror("encoder read");
+			continue;
+		}
+		ioctl(fb, BUZ_GET_T0, &t0);
+
+		printf("%d,%.1f,%.1f\n", i,
+		       (double)(s.t_first_ns - t0) / 1e3,	/* kernel_us */
+		       (double)(t_user - t0) / 1e3);		/* user_us */
+		fflush(stdout);
+		usleep(INTERVAL_MS * 1000);
 	}
 
-	/*
-	 * TODO(A): 실험 2 - ioctl(fe, ENC_GET_STATS, &st) 후
-	 *  printf("# tick n=%llu min=%.1fus avg=%.1fus max=%.1fus\n", ...)
-	 */
+	/* 실험 2: 인코더 타이머 콜백이 실제로 불린 간격 (목표 0.5ms) */
+	{
+		struct enc_stats st = { 0 };
+
+		if (ioctl(fe, ENC_GET_STATS, &st) == 0 && st.n > 0)
+			printf("# tick n=%llu min=%.1fus avg=%.1fus max=%.1fus\n",
+			       (unsigned long long)st.n, st.min_ns / 1e3,
+			       (double)st.sum_ns / st.n / 1e3, st.max_ns / 1e3);
+		else
+			fprintf(stderr, "# tick 통계 없음 (ENC_GET_STATS 실패 또는 n=0)\n");
+	}
 	close(fb);
 	close(fe);
 	return 0;
