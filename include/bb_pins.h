@@ -16,8 +16,8 @@
 #define PIN_BUZZER	12
 
 /* bb_encoder: 모듈 풀업, + → 3V3, SW 비움 */
-#define PIN_ENC_CLK	20	/* A */
-#define PIN_ENC_DT	21	/* B */
+#define PIN_ENC_CLK	4	/* A, 7번 핀 (통합 보드에서 GPIO20 접촉 불량으로 이동) */
+#define PIN_ENC_DT	13	/* B, 33번 핀 (GPIO21에서 이동) */
 
 /* bb_led: 74HC595 1개, VCC·MR → 3V3, GND·OE → GND */
 #define PIN_595_DS	17	/* 14번 핀 */
