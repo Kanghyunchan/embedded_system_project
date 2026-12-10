@@ -202,10 +202,11 @@ int render_run(int demo, long max_frames, const char *shot)
 		if (sc.mode == SC_HIT) {
 			Vector3 b = ball_at(&sc.hit, t);
 
-			DrawSphere(b, 0.6f, RAYWHITE);			/* 실제보다 크게: 화면에서 보이도록 */
+			DrawSphereEx(b, 0.6f, 8, 12, RAYWHITE);		/* 실제보다 크게: 화면에서 보이도록 */
 			DrawCylinder((Vector3){ b.x, 0.02f, b.z }, 0.7f, 0.7f, 0.01f, 12,
 				     (Color){ 0, 0, 0, 90 });		/* 바닥 그림자 */
-			draw_trail(&sc.hit, t);
+			if (detail_on(32))
+				draw_trail(&sc.hit, t);
 		}
 		EndMode3D();
 		draw_hud(&sc, t, mc_avg, mc_ok);

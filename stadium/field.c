@@ -10,9 +10,17 @@
  * 12/10 디테일 (판정과 무관한 장식, 전부 기본 도형): 잔디 깎은 줄무늬, 워닝 트랙, 파울 폴,
  * 외야 관중석 3단, 수비수 사람 모양(몸통·머리·글러브), 타석의 타자.
  * 추가 전후의 그리는 시간은 render.c 로그(draw_avg/draw_max)로 비교한다.
+ *
+ * 12/10 파이 측정: 디테일을 다 켜니 draw 1.6 → 33ms, 20fps로 떨어졌다.
+ *   의심 1: DrawSphere 기본값은 16×16 분할 = 구 하나에 약 1,500 정점. 사람 10명 × 구 3개 = 약 46,000 정점/프레임
+ *           (그 전 장면 전체가 수천 정점). raylib은 정점을 CPU에서 하나씩 버퍼에 쌓고, 버퍼가 차면 중간에
+ *           GPU로 보내며 이전 프레임이 끝나길 기다릴 수 있다 → 구를 6×8 분할로 줄인다(약 300 정점).
+ *   의심 2: 잔디 줄무늬를 납작한 상자(삼각형 12개)로 그림 → 평면(2개)으로.
+ * 요소별 비용은 BB_DETAIL 환경 변수로 하나씩 꺼 보며 잰다 (아래 detail_on).
  */
 #include <math.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include "stadium.h"
 #include "rlgl.h"	/* raylib.h 다음에 (행렬 push/pop) */
 
@@ -32,6 +40,33 @@ static const Color SKIN = { 230, 190, 150, 255 };
 static const Color GLOVE = { 120, 70, 30, 255 };
 static const Color TEAM_YOU = { 30, 90, 200, 255 };		/* HUD의 YOU(하늘색)와 같은 계열 */
 static const Color TEAM_AI = { 220, 110, 20, 255 };		/* HUD의 AI(주황)와 같은 계열 */
+
+/*
+ * BB_DETAIL: 디테일을 비트로 켜고 끈다 (기본 = 전부 켬). 성능 원인 찾기용.
+ *   BB_DETAIL=0 ./stadium --fake    → 12/10 이전 화면
+ *   1 줄무늬  2 워닝 트랙  4 파울 폴  8 관중석  16 사람 디테일(머리·모자·글러브)  32 궤적 꼬리
+ */
+#define D_STRIPES	1
+#define D_TRACK		2
+#define D_POLES		4
+#define D_STANDS	8
+#define D_PEOPLE	16
+#define D_TRAIL		32
+
+int detail_on(int bit)
+{
+	static int mask = -1;
+
+	if (mask < 0) {
+		const char *e = getenv("BB_DETAIL");
+
+		mask = e ? atoi(e) : 0xFF;
+	}
+	return (mask & bit) != 0;
+}
+
+#define SPHERE_RINGS	6	/* 기본 16×16 대신. 멀리서 보는 작은 구라 차이가 안 보인다 */
+#define SPHERE_SLICES	8
 
 #define TRACK_W		4.0f	/* 워닝 트랙 폭 (펜스 안쪽) */
 #define STRIPE_W	6.0f	/* 잔디 줄무늬 폭 */
@@ -125,7 +160,7 @@ static void draw_grass_stripes(void)
 	for (int i = 0; i * STRIPE_W < 110.0f; i += 2) {
 		float y = 30.0f + i * STRIPE_W + STRIPE_W / 2;
 
-		DrawCube(sim_to_rl(0, y, 0.01f), 220.0f, 0.01f, STRIPE_W, GRASS_STRIPE);
+		DrawPlane(sim_to_rl(0, y, 0.01f), (Vector2){ 220.0f, STRIPE_W }, GRASS_STRIPE);
 	}
 }
 
@@ -177,23 +212,31 @@ void field_draw(void)
 {
 	/* 잔디: 원점이 홈플레이트. 외야까지 덮는 큰 평면 */
 	DrawPlane(sim_to_rl(0, 60, 0), (Vector2){ 260, 260 }, GRASS);
-	draw_grass_stripes();
-	draw_warning_track();
+	if (detail_on(D_STRIPES))
+		draw_grass_stripes();
+	if (detail_on(D_TRACK))
+		draw_warning_track();
 	draw_infield();
 	draw_foul_lines();
 	draw_fence();
-	draw_foul_poles();
-	draw_stands();
+	if (detail_on(D_POLES))
+		draw_foul_poles();
+	if (detail_on(D_STANDS))
+		draw_stands();
 }
 
 /* 사람 모양: 몸통 캡슐 + 머리 + 글러브. p = 발 위치(raylib) */
 static void person(Vector3 p, Color body, int glove)
 {
+	if (!detail_on(D_PEOPLE)) {	/* 12/10 이전 모양: 캡슐 하나 */
+		DrawCapsule((Vector3){ p.x, 0.4f, p.z }, (Vector3){ p.x, 1.4f, p.z }, 0.4f, 8, 4, body);
+		return;
+	}
 	DrawCapsule((Vector3){ p.x, 0.45f, p.z }, (Vector3){ p.x, 1.25f, p.z }, 0.35f, 8, 4, body);
-	DrawSphere((Vector3){ p.x, 1.78f, p.z }, 0.24f, SKIN);
-	DrawSphere((Vector3){ p.x, 1.98f, p.z }, 0.2f, body);			/* 모자 */
+	DrawSphereEx((Vector3){ p.x, 1.78f, p.z }, 0.24f, SPHERE_RINGS, SPHERE_SLICES, SKIN);
+	DrawSphereEx((Vector3){ p.x, 1.98f, p.z }, 0.2f, SPHERE_RINGS, SPHERE_SLICES, body);	/* 모자 */
 	if (glove)
-		DrawSphere((Vector3){ p.x + 0.45f, 1.05f, p.z }, 0.17f, GLOVE);
+		DrawSphereEx((Vector3){ p.x + 0.45f, 1.05f, p.z }, 0.17f, SPHERE_RINGS, SPHERE_SLICES, GLOVE);
 }
 
 /*

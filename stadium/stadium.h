@@ -54,6 +54,7 @@ Vector3 fielder_at(const struct hit *h, int i, float t);
 void scene_apply(struct scene *sc, const struct screen_event *ev, double now);
 
 /* field.c */
+int detail_on(int bit);				/* BB_DETAIL 환경 변수 (성능 측정용) */
 void field_draw(void);
 void fielders_draw(const struct scene *sc, float t);
 
