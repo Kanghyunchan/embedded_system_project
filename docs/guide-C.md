@@ -10,7 +10,8 @@
 | `driver/bb_lcd.c` | HD44780 4비트 초기화·출력 (구현됨, 파이에서 확인) |
 | `app/display.c` | 결과별 효과음, 종료 LED 깜빡임 (구현됨) |
 | `stadium/render.c` | 렌더 루프: 우편함 → 장면 → 그리기 (구현됨, baseball의 렌더 스레드에서 돈다) |
-| `stadium/field.c`, `camera.c`, `scene.c` | 3D 구장, 카메라 연출, 리플레이 (TODO(C)) |
+| `stadium/camera.c` | 공 추적 + 착지 후 위에서 보기 (12/9 구현됨, `docs/img/cam-overview.jpg`) |
+| `stadium/field.c`, `scene.c` | 3D 구장, 홈런 리플레이 (리플레이는 TODO(C), 선택) |
 | `stadium/montecarlo.c` | 기대 타율 스레드(코어 3), `--bench` (TODO(C)) |
 
 ## 일정
@@ -52,7 +53,7 @@
 ### 순서
 1. `field.c`: 펜스·파울 라인·내야·마운드·베이스 (완료, 화면: `docs/stadium-field.png`)
 2. `render.c`의 `scene_apply()`: 타구를 꺼내면 **바로** `screen_anim_len()` (구현됨. 안 하면 게임 스레드가 500ms 뒤 포기)
-3. `camera.c`: 공 추적(목표점을 공 쪽으로 매 프레임 15%씩) → 착지 후 위에서 보기
+3. `camera.c`: 공 추적(목표점을 공 쪽으로 매 프레임 15%씩) → 착지 후 위에서 보기 (12/9 완료)
 4. `scene.c`: 홈런 리플레이. **늘린 만큼 `scene_anim_len()`도 늘린다** (짧게 알리면 리플레이가 잘림)
 5. `montecarlo.c`: 작업 스레드를 코어 3에 고정, 타구마다 같은 스윙 10,000번 → "안타 확률 63%"
 
