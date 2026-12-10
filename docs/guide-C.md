@@ -11,6 +11,7 @@
 | `app/display.c` | 결과별 효과음, 종료 LED 깜빡임 (구현됨) |
 | `stadium/render.c` | 렌더 루프: 우편함 → 장면 → 그리기 (구현됨, baseball의 렌더 스레드에서 돈다) |
 | `stadium/camera.c` | 공 추적 + 착지 후 위에서 보기 (12/9 구현됨, `docs/img/cam-overview.jpg`) |
+| `stadium/montecarlo.c` | 기대 타율 스레드(코어 3) + `--bench` 실험 4 (12/10 구현됨, 1→3스레드 3.06배) |
 | `stadium/field.c`, `scene.c` | 3D 구장, 홈런 리플레이 (리플레이는 TODO(C), 선택) |
 | `stadium/montecarlo.c` | 기대 타율 스레드(코어 3), `--bench` (TODO(C)) |
 
