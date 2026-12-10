@@ -41,26 +41,61 @@ static const char *hit_text(int32_t r)
 	return "";
 }
 
+/*
+ * 궤적 꼬리: 받은 궤적(10ms 간격 점) 중 지금까지 지나온 구간을 선으로 잇는다.
+ * 물리를 다시 계산하지 않는다. 최대 800선이라 60fps에 부담이 없다.
+ * 공이 떨어진 뒤에는 착지 지점에 고리를 그려 "어디까지 갔는지"를 남긴다.
+ */
+static void draw_trail(const struct hit *h, float t)
+{
+	Color c = { 255, 240, 120, 200 };
+
+	for (int i = 1; i < h->n && h->path[i].t <= t; i++)
+		DrawLine3D(sim_to_rl(h->path[i - 1].x, h->path[i - 1].y, h->path[i - 1].z),
+			   sim_to_rl(h->path[i].x, h->path[i].y, h->path[i].z), c);
+	if (t >= h->hang_s)
+		DrawCircle3D(sim_to_rl(h->land_x, h->land_y, 0.12f), 1.6f, (Vector3){ 1, 0, 0 }, 90.0f, c);
+}
+
+/* 결과별 색: 홈런 금색, 안타 하늘색, 아웃 회색 */
+static Color result_color(int32_t r)
+{
+	if (r == R_HOMER)
+		return GOLD;
+	if (r == R_SINGLE || r == R_DOUBLE || r == R_TRIPLE)
+		return SKYBLUE;
+	return LIGHTGRAY;
+}
+
+/* 화면 가운데 정렬 */
+static void center_text(const char *s, int y, int size, Color c)
+{
+	DrawText(s, (SCREEN_W - MeasureText(s, size)) / 2, y, size, c);
+}
+
 static void draw_hud(const struct scene *sc, float t, float mc_avg, int mc_ok)
 {
 	/*
 	 * 점수·이닝·카운트·주자는 그리지 않는다: LCD·LED의 몫이다 (설계 문서 "보여주지 않을 것").
 	 * 화면은 타구 정보만: 누가 치는지, 비거리, 타구 속도, 발사각, 결과 문구, 기대 타율.
 	 */
-	DrawText(sc->batter ? "AI AT BAT" : "YOU AT BAT", SCREEN_W - 230, 24, 28,
+	DrawText(sc->batter ? "AI AT BAT" : "YOU AT BAT", SCREEN_W - 230, 10, 28,
 		 sc->batter ? ORANGE : SKYBLUE);
 	if (sc->mode == SC_HIT && t >= sc->hit.hang_s) {
-		DrawText(hit_text(sc->hit.r), 40, 40, 56, RAYWHITE);
-		DrawText(TextFormat("%.0f m   %.0f km/h   %.0f deg",
-				    sc->hit.dist_m, sc->hit.v0 * 3.6f, sc->hit.theta_deg),
-			 40, 104, 28, RAYWHITE);
+		/* 결과 띠: 반투명 검은 바탕 위에 가운데 정렬. 잔디 초록 위에서도 글자가 읽히게 */
+		DrawRectangle(0, 48, SCREEN_W, 150, (Color){ 0, 0, 0, 110 });
+		center_text(hit_text(sc->hit.r), 60, sc->hit.r == R_HOMER ? 72 : 60,
+			    result_color(sc->hit.r));
+		center_text(TextFormat("%.0f m   %.0f km/h   %.0f deg",
+				       sc->hit.dist_m, sc->hit.v0 * 3.6f, sc->hit.theta_deg),
+			    134, 28, RAYWHITE);
 		if (mc_ok)
-			DrawText(TextFormat("same swing x10000: hit %.0f%%", mc_avg * 100.0f),
-				 40, 140, 24, LIGHTGRAY);
+			center_text(TextFormat("same swing x10000: hit %.0f%%", mc_avg * 100.0f),
+				    166, 24, LIGHTGRAY);
 	} else if (sc->mode == SC_MISS) {
-		DrawText(miss_text(sc->miss), 40, 40, 56, RAYWHITE);
+		DrawRectangle(0, 48, SCREEN_W, 90, (Color){ 0, 0, 0, 110 });
+		center_text(miss_text(sc->miss), 64, 60, LIGHTGRAY);
 	}
-	/* TODO(C): 결과 문구 연출(크기·색) */
 }
 
 /* 우편함 이벤트 → 장면. 예전 net_poll()이 메시지마다 하던 일 */
@@ -170,7 +205,7 @@ int render_run(int demo, long max_frames, const char *shot)
 			DrawSphere(b, 0.6f, RAYWHITE);			/* 실제보다 크게: 화면에서 보이도록 */
 			DrawCylinder((Vector3){ b.x, 0.02f, b.z }, 0.7f, 0.7f, 0.01f, 12,
 				     (Color){ 0, 0, 0, 90 });		/* 바닥 그림자 */
-			/* TODO(C): 궤적 꼬리 - path[0..현재]를 DrawLine3D로 */
+			draw_trail(&sc.hit, t);
 		}
 		EndMode3D();
 		draw_hud(&sc, t, mc_avg, mc_ok);
