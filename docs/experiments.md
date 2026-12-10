@@ -37,7 +37,11 @@ make -C test test_latency
 ./scripts/run.sh -v          # 게임과 같이 돌리면서 → /tmp/baseball.log
 ```
 
-1초마다 `fps=60 worst_frame=17.2ms` 형식으로 남는다. 조건 ①~④에서 각각 1분.
+1초마다 `fps=60 worst_frame=16.7ms draw_avg=1.84ms draw_max=3.10ms` 형식으로 남는다. 조건 ①~④에서 각각 1분.
+
+- `worst_frame`: 프레임 간격의 최댓값. 모니터 주기(16.7ms) 대기가 포함돼 60fps면 늘 16.7ms 근처다.
+- `draw_avg` / `draw_max`: 한 프레임의 일(우편함 확인 + 그리기 명령)에 든 시간, 모니터 대기 제외. **16.7ms에서 이 값을 뺀 것이 여유**다. 디테일을 늘리기 전후로 비교한다.
+- 한계: CPU가 그리기 명령을 만드는 시간이다. GPU가 실제로 그리는 시간은 비동기라 잡히지 않는다(GPU가 밀리면 fps가 떨어지는 것으로 보인다).
 
 ## 실험 4: 병렬 시뮬레이션
 
