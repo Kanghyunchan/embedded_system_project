@@ -60,7 +60,7 @@ static void draw_hud(const struct scene *sc, float t, float mc_avg, int mc_ok)
 	} else if (sc->mode == SC_MISS) {
 		DrawText(miss_text(sc->miss), 40, 40, 56, RAYWHITE);
 	}
-	/* TODO(C): 결과 문구 연출(크기·색), 홈런이면 "REPLAY" 표시 */
+	/* TODO(C): 결과 문구 연출(크기·색) */
 }
 
 /* 우편함 이벤트 → 장면. 예전 net_poll()이 메시지마다 하던 일 */
@@ -115,6 +115,7 @@ int render_run(int demo, long max_frames, const char *shot)
 	Camera3D cam;
 	double demo_next_t = 0, fps_t0;
 	float worst_ms = 0, mc_avg = 0;
+	float draw_sum = 0, draw_max = 0;	/* 실험 3: 한 프레임의 일에 든 시간 (모니터 대기 제외) */
 	int frames = 0, mc_ok = 0;
 	long total_frames = 0;
 
@@ -131,8 +132,8 @@ int render_run(int demo, long max_frames, const char *shot)
 
 	while (!WindowShouldClose() && !screen_quit_requested() &&
 	       (max_frames < 0 || total_frames++ < max_frames)) {
-		double now = GetTime();
-		float t;
+		double now = GetTime();	/* 이 프레임의 일이 시작된 시각 */
+		float t, draw_ms;
 
 		if (demo) {
 			if (now >= demo_next_t) {
@@ -173,6 +174,15 @@ int render_run(int demo, long max_frames, const char *shot)
 		}
 		EndMode3D();
 		draw_hud(&sc, t, mc_avg, mc_ok);
+		/*
+		 * 그리는 시간 = 우편함 확인부터 그리기 명령을 다 낼 때까지. EndDrawing() 안의 모니터 대기(vsync)는 뺀다.
+		 * worst_frame은 대기까지 포함해서 항상 16.7ms라 여유가 안 보인다 → 이 값이 16.7ms보다 얼마나 작은지가 여유.
+		 * 한계: CPU가 명령을 만드는 시간이다. GPU가 실제로 그리는 시간은 따로(비동기)라 여기 안 잡힌다.
+		 */
+		draw_ms = (float)((GetTime() - now) * 1000.0);
+		draw_sum += draw_ms;
+		if (draw_ms > draw_max)
+			draw_max = draw_ms;
 		EndDrawing();
 
 		/* 실험 3: 1초마다 fps와 가장 느린 프레임 */
@@ -180,9 +190,12 @@ int render_run(int demo, long max_frames, const char *shot)
 		if (GetFrameTime() * 1000.0f > worst_ms)
 			worst_ms = GetFrameTime() * 1000.0f;
 		if (now - fps_t0 >= 1.0) {
-			fprintf(stderr, "fps=%d worst_frame=%.1fms\n", frames, worst_ms);
+			fprintf(stderr, "fps=%d worst_frame=%.1fms draw_avg=%.2fms draw_max=%.2fms\n",
+				frames, worst_ms, draw_sum / (frames ? frames : 1), draw_max);
 			frames = 0;
 			worst_ms = 0;
+			draw_sum = 0;
+			draw_max = 0;
 			fps_t0 = now;
 		}
 	}

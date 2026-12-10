@@ -15,9 +15,8 @@ float scene_anim_len(const struct hit *h)
 	if (h->fielder >= 0 && h->catch_t > end)
 		end = h->catch_t;
 	/*
-	 * TODO(C): 홈런이면 슬로모션 리플레이 길이를 더한다 (예: 체공 시간 × 2).
-	 *  이 값이 MSG_ANIM_LEN으로 baseball에 가므로, 실제 재생 시간과 반드시 같아야 한다.
-	 *  짧게 알리면 baseball이 다음 투구로 넘어가 리플레이가 잘린다.
+	 * 이 값이 screen_anim_len()으로 게임 스레드에 가므로 실제 재생 시간과 반드시 같아야 한다.
+	 * 짧게 알리면 게임이 다음 투구로 넘어가 재생이 잘린다. (홈런 리플레이는 12/10 범위에서 뺐다)
 	 */
 	return end + AFTER_S;
 }
