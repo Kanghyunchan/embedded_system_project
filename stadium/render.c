@@ -50,9 +50,14 @@ static void draw_trail(const struct hit *h, float t)
 {
 	Color c = { 255, 240, 120, 200 };
 
-	for (int i = 1; i < h->n && h->path[i].t <= t; i++)
-		DrawLine3D(sim_to_rl(h->path[i - 1].x, h->path[i - 1].y, h->path[i - 1].z),
+	/* 20ms 간격(점 2개마다)으로: 선 하나 = 정점 2개, 배치 한도(GLES2 정점 8192개)를 아끼려고 */
+	int prev = 0;
+
+	for (int i = 2; i < h->n && h->path[i].t <= t; i += 2) {
+		DrawLine3D(sim_to_rl(h->path[prev].x, h->path[prev].y, h->path[prev].z),
 			   sim_to_rl(h->path[i].x, h->path[i].y, h->path[i].z), c);
+		prev = i;
+	}
 	if (t >= h->hang_s)
 		DrawCircle3D(sim_to_rl(h->land_x, h->land_y, 0.12f), 1.6f, (Vector3){ 1, 0, 0 }, 90.0f, c);
 }
@@ -203,7 +208,7 @@ int render_run(int demo, long max_frames, const char *shot)
 		if (sc.mode == SC_HIT) {
 			Vector3 b = ball_at(&sc.hit, t);
 
-			DrawSphereEx(b, 0.6f, 8, 12, RAYWHITE);		/* 실제보다 크게: 화면에서 보이도록 */
+			field_sphere(b, 0.6f, RAYWHITE);		/* 실제보다 크게: 화면에서 보이도록 */
 			DrawCylinder((Vector3){ b.x, 0.02f, b.z }, 0.7f, 0.7f, 0.01f, 12,
 				     (Color){ 0, 0, 0, 90 });		/* 바닥 그림자 */
 			if (detail_on(32))

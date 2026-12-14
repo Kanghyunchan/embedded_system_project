@@ -58,6 +58,7 @@ int detail_on(int bit);				/* BB_DETAIL 환경 변수 (성능 측정용) */
 void field_init(void);	/* InitWindow 다음에 (GPU에 구 모델 올림) */
 void field_free(void);	/* CloseWindow 전에 */
 void field_draw(void);
+void field_sphere(Vector3 c, float r, Color col);	/* GPU에 올려 둔 구 모델로 그리기 */
 void fielders_draw(const struct scene *sc, float t);
 
 /* camera.c */

@@ -232,23 +232,26 @@ void field_draw(void)
  * 구 30개에 약 4ms가 들었다 (12/14 파이 측정: BB_DETAIL 255 → 239에서 draw_avg 10.5 → 6.5ms).
  * DrawModel은 이미 올라간 정점 버퍼를 그리라는 명령 하나라 CPU가 거의 안 든다.
  */
-static Model g_sphere;
+static Model g_sphere, g_cyl;
 static int g_sphere_ok;
 
 void field_init(void)
 {
 	g_sphere = LoadModelFromMesh(GenMeshSphere(1.0f, SPHERE_RINGS, SPHERE_SLICES));
+	g_cyl = LoadModelFromMesh(GenMeshCylinder(1.0f, 1.0f, 8));	/* 바닥 중심이 원점, +Y로 높이 1 */
 	g_sphere_ok = 1;
 }
 
 void field_free(void)
 {
-	if (g_sphere_ok)
+	if (g_sphere_ok) {
 		UnloadModel(g_sphere);
+		UnloadModel(g_cyl);
+	}
 	g_sphere_ok = 0;
 }
 
-static void ball(Vector3 c, float r, Color col)
+void field_sphere(Vector3 c, float r, Color col)
 {
 	if (g_sphere_ok)
 		DrawModel(g_sphere, c, r, col);
@@ -262,11 +265,17 @@ static void person(Vector3 p, Color body, int glove)
 		DrawCapsule((Vector3){ p.x, 0.4f, p.z }, (Vector3){ p.x, 1.4f, p.z }, 0.4f, 8, 4, body);
 		return;
 	}
-	DrawCapsule((Vector3){ p.x, 0.45f, p.z }, (Vector3){ p.x, 1.25f, p.z }, 0.35f, 8, 4, body);
-	ball((Vector3){ p.x, 1.78f, p.z }, 0.24f, SKIN);
-	ball((Vector3){ p.x, 1.98f, p.z }, 0.2f, body);	/* 모자 */
+	if (g_sphere_ok) {	/* 몸통: 원기둥 + 둥근 어깨 (캡슐 1개 ≈ 정점 430개를 배치에서 뺀다) */
+		DrawModelEx(g_cyl, (Vector3){ p.x, 0.1f, p.z }, (Vector3){ 0, 1, 0 }, 0.0f,
+			    (Vector3){ 0.34f, 1.15f, 0.34f }, body);
+		field_sphere((Vector3){ p.x, 1.25f, p.z }, 0.34f, body);
+	} else {
+		DrawCapsule((Vector3){ p.x, 0.45f, p.z }, (Vector3){ p.x, 1.25f, p.z }, 0.35f, 8, 4, body);
+	}
+	field_sphere((Vector3){ p.x, 1.78f, p.z }, 0.24f, SKIN);
+	field_sphere((Vector3){ p.x, 1.98f, p.z }, 0.2f, body);	/* 모자 */
 	if (glove)
-		ball((Vector3){ p.x + 0.45f, 1.05f, p.z }, 0.17f, GLOVE);
+		field_sphere((Vector3){ p.x + 0.45f, 1.05f, p.z }, 0.17f, GLOVE);
 }
 
 /*
