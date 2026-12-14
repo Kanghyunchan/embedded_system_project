@@ -226,6 +226,36 @@ void field_draw(void)
 }
 
 /* 사람 모양: 몸통 캡슐 + 머리 + 글러브. p = 발 위치(raylib) */
+/*
+ * 구는 한 번만 만들어 GPU에 올려 두고(Model) 위치·크기·색만 바꿔 그린다.
+ * DrawSphereEx는 부를 때마다 CPU에서 정점마다 sin/cos를 계산해 보내서,
+ * 구 30개에 약 4ms가 들었다 (12/14 파이 측정: BB_DETAIL 255 → 239에서 draw_avg 10.5 → 6.5ms).
+ * DrawModel은 이미 올라간 정점 버퍼를 그리라는 명령 하나라 CPU가 거의 안 든다.
+ */
+static Model g_sphere;
+static int g_sphere_ok;
+
+void field_init(void)
+{
+	g_sphere = LoadModelFromMesh(GenMeshSphere(1.0f, SPHERE_RINGS, SPHERE_SLICES));
+	g_sphere_ok = 1;
+}
+
+void field_free(void)
+{
+	if (g_sphere_ok)
+		UnloadModel(g_sphere);
+	g_sphere_ok = 0;
+}
+
+static void ball(Vector3 c, float r, Color col)
+{
+	if (g_sphere_ok)
+		DrawModel(g_sphere, c, r, col);
+	else
+		DrawSphereEx(c, r, SPHERE_RINGS, SPHERE_SLICES, col);
+}
+
 static void person(Vector3 p, Color body, int glove)
 {
 	if (!detail_on(D_PEOPLE)) {	/* 12/10 이전 모양: 캡슐 하나 */
@@ -233,10 +263,10 @@ static void person(Vector3 p, Color body, int glove)
 		return;
 	}
 	DrawCapsule((Vector3){ p.x, 0.45f, p.z }, (Vector3){ p.x, 1.25f, p.z }, 0.35f, 8, 4, body);
-	DrawSphereEx((Vector3){ p.x, 1.78f, p.z }, 0.24f, SPHERE_RINGS, SPHERE_SLICES, SKIN);
-	DrawSphereEx((Vector3){ p.x, 1.98f, p.z }, 0.2f, SPHERE_RINGS, SPHERE_SLICES, body);	/* 모자 */
+	ball((Vector3){ p.x, 1.78f, p.z }, 0.24f, SKIN);
+	ball((Vector3){ p.x, 1.98f, p.z }, 0.2f, body);	/* 모자 */
 	if (glove)
-		DrawSphereEx((Vector3){ p.x + 0.45f, 1.05f, p.z }, 0.17f, SPHERE_RINGS, SPHERE_SLICES, GLOVE);
+		ball((Vector3){ p.x + 0.45f, 1.05f, p.z }, 0.17f, GLOVE);
 }
 
 /*

@@ -162,6 +162,7 @@ int render_run(int demo, long max_frames, const char *shot)
 	SetTargetFPS(TARGET_FPS);
 	keep_ctrl_c();
 	camera_init(&cam);
+	field_init();
 	mc_start();
 	fps_t0 = GetTime();
 
@@ -237,6 +238,7 @@ int render_run(int demo, long max_frames, const char *shot)
 	}
 	if (shot)
 		TakeScreenshot(shot);
+	field_free();
 	CloseWindow();
 	return 0;
 }
