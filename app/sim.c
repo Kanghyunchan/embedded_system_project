@@ -192,14 +192,14 @@ static void field(struct hit *h, int wall, float land_vh)
 	float eta;
 	int f;
 
-	/* (c) 펜스 맞음: 펜스 앞에 멈춘 공을 가장 빨리 잡는 수비수 기준 */
+	/* (c) 펜스 맞음: 반발·처리 시간(+0.6s)을 반영하고 최소 2루타 (깊으면 3루타) */
 	if (wall) {
 		f = fastest_fielder(0, SIM_NFIELDERS - 1, h->land_x, h->land_y, &eta);
 		h->fielder = f;
-		h->catch_t = eta > h->hang_s ? eta : h->hang_s;
+		h->catch_t = (eta > h->hang_s ? eta : h->hang_s) + 0.6f;
 		h->catch_x = h->land_x;
 		h->catch_y = h->land_y;
-		h->r = hit_by_time(h->catch_t);
+		h->r = h->catch_t >= SIM_DOUBLE_S ? R_TRIPLE : R_DOUBLE;
 		return;
 	}
 
@@ -213,8 +213,8 @@ static void field(struct hit *h, int wall, float land_vh)
 		float v = land_vh * SIM_BOUNCE;
 		float prev_t = h->hang_s;
 
-		/* 착지 시점에 이미 내야수(2~5)가 도착 가능하면 즉시 땅볼 아웃 */
-		f = fastest_fielder(2, 5, rx, ry, &eta);
+		/* 착지 시점에 투수·포수·내야수(0~5)가 도착 가능하면 즉시 땅볼 아웃 */
+		f = fastest_fielder(0, 5, rx, ry, &eta);
 		if (eta <= prev_t) {
 			h->fielder = f;
 			h->catch_t = prev_t;
@@ -249,8 +249,8 @@ static void field(struct hit *h, int wall, float land_vh)
 
 			h->path[h->n++] = (struct pt){ t, rx, ry, 0.0f };
 
-			/* 내야수(2~5)가 길목에 먼저 닿으면 땅볼 아웃 */
-			f = fastest_fielder(2, 5, rx, ry, &eta);
+			/* 투수·포수·내야수(0~5)가 길목에 먼저 닿으면 땅볼 아웃 */
+			f = fastest_fielder(0, 5, rx, ry, &eta);
 			if (eta <= t) {
 				h->fielder = f;
 				h->catch_t = t;
@@ -260,8 +260,8 @@ static void field(struct hit *h, int wall, float land_vh)
 				return;
 			}
 
-			/* 그 외 수비수가 공에 닿으면 안타 확정 */
-			f = fastest_fielder(0, SIM_NFIELDERS - 1, rx, ry, &eta);
+			/* 외야수(6~8)가 내야를 빠진 땅볼에 닿으면 안타 확정 */
+			f = fastest_fielder(6, SIM_NFIELDERS - 1, rx, ry, &eta);
 			if (eta <= t) {
 				h->fielder = f;
 				h->catch_t = t;
@@ -272,13 +272,13 @@ static void field(struct hit *h, int wall, float land_vh)
 			}
 		}
 
-		/* 공이 멈춘 뒤 가장 빨리 도착하는 수비수 */
+		/* 공이 멈춘 뒤 가장 빨리 도착하는 수비수 (투수·포수·내야수의 빠른 처리는 땅볼 아웃) */
 		f = fastest_fielder(0, SIM_NFIELDERS - 1, rx, ry, &eta);
 		h->fielder = f;
 		h->catch_t = eta > prev_t ? eta : prev_t;
 		h->catch_x = rx;
 		h->catch_y = ry;
-		h->r = hit_by_time(h->catch_t);
+		h->r = (f <= 5 && h->catch_t < 2.2f) ? R_OUT_GROUND : hit_by_time(h->catch_t);
 		return;
 	}
 

@@ -34,7 +34,7 @@ enum flow {
 #define SWEET_FAST_MS	400
 #define SWEET_CURVE_MS	600
 #define SWING_TIMEOUT_MS 1200
-#define FULL_SWING_CLICKS 4	/* 이 이상이면 풀스윙 */
+#define FULL_SWING_CLICKS 8	/* 이 이상이면 풀스윙 (4명 실측 중앙 9~12클릭 반영: 기존 4에서는 85%가 자동 풀스윙) */
 
 struct game {
 	int innings;		/* 총 이닝 (기본 1, 실행 인자 -i) */
