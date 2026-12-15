@@ -77,7 +77,7 @@ static void test_rules(void)
 	sim_swing(PITCH_FAST, 250, 5, 1, &h);
 	CHECK(h.r == R_WHIFF, "오차 250ms → 헛스윙");
 
-	sim_swing(PITCH_FAST, 0, 6, 1, &h);
+	sim_swing(PITCH_FAST, 0, FULL_SWING_CLICKS, 1, &h);
 	CHECK(h.r == R_HOMER, "오차 0, 풀스윙 → 홈런");
 	CHECK(h.v0 > 45.0f, "풀스윙 정타 속도 ≈ 48m/s");
 	CHECK(h.dist_m >= sim_fence_dist(h.phi_deg) - 0.5f, "홈런이면 dist_m = 펜스 통과 지점");
@@ -89,17 +89,20 @@ static void test_rules(void)
 	CHECK(h.theta_deg < SIM_GROUND_DEG, "오차 -150 컨택 → 발사각이 낮다(땅볼)");
 	CHECK(h.r == R_OUT_GROUND || h.r == R_SINGLE, "낮은 타구 → 땅볼 아웃 또는 안타");
 
-	sim_swing(PITCH_FAST, 0, 1, 1, &h);
+	sim_swing(PITCH_FAST, 0, FULL_SWING_CLICKS - 1, 1, &h);
 	CHECK(h.v0 > 36.0f && h.v0 < 40.0f, "컨택 정타 속도 ≈ 38m/s");
 	CHECK(h.dist_m < SIM_FENCE_CENTER, "컨택 스윙은 담장을 못 넘는다");
 
-	sim_swing(PITCH_FAST, 30, 6, 7, &h);
+	sim_swing(PITCH_CURVE, -70, 2, 1, &h);
+	CHECK(h.r == R_OUT_GROUND, "투수·포수 앞 짧은 땅볼은 1루타가 아니라 땅볼 아웃");
+
+	sim_swing(PITCH_FAST, 30, FULL_SWING_CLICKS, 7, &h);
 	CHECK(h.phi_deg < 0.0f, "늦게 치면 우측(φ < 0)");
-	sim_swing(PITCH_FAST, -30, 6, 7, &h);
+	sim_swing(PITCH_FAST, -30, FULL_SWING_CLICKS, 7, &h);
 	CHECK(h.phi_deg > 0.0f, "빨리 치면 좌측(φ > 0)");
 
 	/* 궤적 */
-	sim_swing(PITCH_FAST, 60, 6, 3, &h);
+	sim_swing(PITCH_FAST, 60, FULL_SWING_CLICKS, 3, &h);
 	CHECK(h.n > 0 && h.n <= SIM_PATH_MAX, "궤적 점 수가 1~800");
 	CHECK(h.n > 0 && fabsf(h.path[0].z - SIM_Z0) < 0.5f, "궤적은 높이 1m에서 시작");
 	if (h.r != R_HOMER && h.r != R_FOUL)
@@ -120,7 +123,9 @@ static void test_rules(void)
 		int ok = 1;
 
 		for (long e = -200; e <= 200; e += 5)
-			for (unsigned c = 1; c <= 6; c += 5) {
+			for (int k = 0; k < 2; k++) {
+				unsigned c = k ? FULL_SWING_CLICKS : 1;
+
 				sim_swing(PITCH_FAST, e, c, (unsigned)e + 500u, &h);
 				if (h.n < 0 || h.n > SIM_PATH_MAX)
 					ok = 0;

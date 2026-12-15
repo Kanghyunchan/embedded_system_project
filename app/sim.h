@@ -27,7 +27,7 @@
 #define SIM_THETA_CONTACT 12.0f	/* 도, 기준 발사각 */
 #define SIM_THETA_FULL	26.0f
 #define SIM_THETA_CURVE	(-4.0f)	/* 변화구는 발사각 -4° */
-#define SIM_THETA_PER_MS 0.15f	/* θ = 기준각 + 0.15 × e */
+#define SIM_THETA_PER_MS 0.18f	/* θ = 기준각 + 0.18 × e (기존 0.15에서 +125ms 늦은 팝플라이가 2루타 되던 문제 보정) */
 #define SIM_PHI_PER_MS	(-0.27f)	/* φ = -0.27 × e. 파울 경계 약 ±167ms (-0.3이면 150ms라 파울이 너무 많았다) */
 #define SIM_FOUL_DEG	45.0f
 #define SIM_NOISE_DEG	3.0f	/* θ, φ에 ±3° 잡음 */
@@ -48,7 +48,7 @@
 #define SIM_ROLL_DECEL	3.0f	/* m/s², 굴러가는 공 감속 */
 
 #define SIM_REACT_S	0.3f	/* 수비 반응 시간 */
-#define SIM_RUN_MPS	7.0f	/* 수비 달리기 속도 */
+#define SIM_RUN_MPS	7.5f	/* 수비 달리기 속도 (scene.c 3D 수비수 이동도 이 상수 공유) */
 #define SIM_REACH_M	1.5f	/* 팔 길이 */
 
 #define SIM_SINGLE_S	3.4f	/* 수비가 공을 잡기까지 3.4초 미만 = 1루타 */

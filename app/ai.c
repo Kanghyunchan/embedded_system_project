@@ -5,9 +5,9 @@
  *   1. 칠지 말지: 이 게임에는 볼이 없어서 안 치면 무조건 스트라이크다. 그래서 거의 친다.
  *   2. 구종 예측: 맞히면 그 공의 스윗스팟을 노리고, 틀리면 다른 공의 스윗스팟을 노린다.
  *      노린 시각 = sweet(예측), 실제 기준 = sweet(실제) → 오차에 ±200ms가 더해진다.
- *   3. 타이밍 잡음: 정규분포 N(0, σ). σ가 난이도다 (EASY 170ms, HARD 90ms).
+ *   3. 타이밍 잡음: 정규분포 N(0, σ). σ가 난이도다 (EASY 170ms, HARD 75ms).
  *      정규분포는 Box-Muller 변환으로 균등분포 두 개에서 만든다.
- *   4. 스윙 크기(클릭 수): 2~4 (EASY) / 2~5 (HARD). 4 이상이면 풀스윙 (game.h).
+ *   4. 스윙 크기(클릭 수): 5~8 (EASY) / 5~10 (HARD). 8 이상이면 풀스윙 (game.h).
  *
  * 숫자는 make ai 결과(난이도별 타율)를 보고 맞춘다.
  *   sim.c는 오차 200ms 안이면 대부분 맞히고 단타가 많아서, σ를 키워도 타율이 0.35 아래로 잘 안 내려간다.
@@ -29,9 +29,9 @@ struct ai_param {
 
 static const struct ai_param P[] = {
 	[AI_EASY] = { .take_pct = 12, .read_pct = 40, .sigma_ms = 170.0f,
-		      .clicks_min = 2, .clicks_max = 4, .curve_pct = 35 },
-	[AI_HARD] = { .take_pct = 4, .read_pct = 55, .sigma_ms = 90.0f,
-		      .clicks_min = 2, .clicks_max = 5, .curve_pct = 45 },
+		      .clicks_min = 5, .clicks_max = 8, .curve_pct = 35 },
+	[AI_HARD] = { .take_pct = 4, .read_pct = 65, .sigma_ms = 75.0f,
+		      .clicks_min = 5, .clicks_max = 10, .curve_pct = 52 },
 };
 
 static float uni(struct ai *ai)		/* (0, 1] */
