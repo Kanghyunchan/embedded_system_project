@@ -1,0 +1,72 @@
+new game: AI HARD, 3 inning(s)
+YOU bat pitch=2 err=-155ms clicks=12 -> GRD OUT  v0=22.4 theta=0.8 phi=42.5 dist=10.6m
+YOU bat pitch=2 err=-245ms clicks=4 -> STRIKE
+YOU bat pitch=1 err=-101ms clicks=9 -> 1B HIT  v0=31.3 theta=11.7 phi=25.0 dist=37.9m
+YOU bat pitch=2 err=-315ms clicks=15 -> STRIKE
+YOU bat pitch=2 err=-271ms clicks=17 -> STRIKE
+YOU bat pitch=1 err=-119ms clicks=13 -> GRD OUT  v0=28.4 theta=8.3 phi=30.9 dist=26.3m
+YOU bat pitch=2 err=-363ms clicks=6 -> STRIKE
+YOU bat pitch=2 err=-255ms clicks=4 -> STRIKE
+YOU bat pitch=1 err=21ms clicks=8 -> HOMERUN!  v0=44.5 theta=32.1 phi=-3.1 dist=99.0m
+YOU bat pitch=1 err=8ms clicks=6 -> HOMERUN!  v0=46.7 theta=26.4 phi=-3.2 dist=98.9m
+YOU bat pitch=2 err=-232ms clicks=2 -> STRIKE
+YOU bat pitch=1 err=-68ms clicks=4 -> 2B HIT  v0=36.8 theta=14.7 phi=15.8 dist=56.3m
+YOU bat pitch=2 err=-288ms clicks=5 -> STRIKE
+YOU bat pitch=1 err=-43ms clicks=5 -> FLY OUT  v0=40.9 theta=20.3 phi=10.9 dist=79.4m
+AI  bat pitch=1 err=95ms clicks=3 -> 2B HIT  v0=27.1 theta=28.6 phi=-27.8 dist=51.3m
+AI  bat pitch=1 err=8ms clicks=3 -> 2B HIT  v0=37.1 theta=15.0 phi=-1.4 dist=57.7m
+AI  bat pitch=2 err=-258ms clicks=3 -> STRIKE
+AI  bat pitch=2 err=-43ms clicks=5 -> FLY OUT  v0=40.9 theta=17.3 phi=9.4 dist=72.6m
+AI  bat pitch=1 err=57ms clicks=5 -> FLY OUT  v0=38.6 theta=34.7 phi=-18.1 dist=91.2m
+AI  bat pitch=1 err=227ms clicks=4 -> STRIKE
+AI  bat pitch=2 err=0ms clicks=0 -> LOOKING
+AI  bat pitch=2 err=-211ms clicks=2 -> STRIKE
+YOU bat pitch=2 err=-225ms clicks=6 -> STRIKE
+YOU bat pitch=2 err=-303ms clicks=4 -> STRIKE
+YOU bat pitch=1 err=-66ms clicks=5 -> 1B HIT  v0=37.1 theta=15.3 phi=17.3 dist=58.5m
+YOU bat pitch=1 err=-157ms clicks=5 -> GRD OUT  v0=22.1 theta=3.0 phi=42.5 dist=12.5m
+YOU bat pitch=2 err=-347ms clicks=2 -> STRIKE
+YOU bat pitch=2 err=-327ms clicks=4 -> STRIKE
+YOU bat pitch=1 err=-199ms clicks=4 -> FOUL  v0=15.2 theta=-1.7 phi=50.9 dist=6.1m
+YOU bat pitch=2 err=-252ms clicks=4 -> STRIKE
+YOU bat pitch=2 err=-235ms clicks=4 -> STRIKE
+YOU bat pitch=1 err=-74ms clicks=4 -> 2B HIT  v0=35.8 theta=16.1 phi=19.0 dist=57.2m
+YOU bat pitch=1 err=-30ms clicks=3 -> 1B HIT  v0=34.5 theta=8.4 phi=8.1 dist=35.8m
+YOU bat pitch=2 err=-191ms clicks=4 -> FOUL  v0=16.5 theta=-6.4 phi=50.9 dist=4.9m
+YOU bat pitch=2 err=-140ms clicks=5 -> GRD OUT  v0=24.9 theta=-1.7 phi=35.6 dist=9.4m
+AI  bat pitch=1 err=10ms clicks=4 -> HOMERUN!  v0=46.3 theta=24.5 phi=-4.8 dist=98.4m
+AI  bat pitch=1 err=-68ms clicks=3 -> GRD OUT  v0=30.2 theta=-0.2 phi=16.1 dist=13.0m
+AI  bat pitch=2 err=-264ms clicks=3 -> STRIKE
+AI  bat pitch=1 err=129ms clicks=5 -> 2B HIT  v0=26.7 theta=46.8 phi=-33.5 dist=55.0m
+AI  bat pitch=2 err=-165ms clicks=3 -> FOUL  v0=19.0 theta=-15.1 phi=45.8 dist=3.2m
+AI  bat pitch=2 err=-127ms clicks=4 -> GRD OUT  v0=27.0 theta=5.2 phi=36.2 dist=19.4m
+AI  bat pitch=1 err=2ms clicks=5 -> HOMERUN!  v0=47.7 theta=29.0 phi=0.4 dist=99.9m
+AI  bat pitch=1 err=3ms clicks=5 -> HOMERUN!  v0=47.5 theta=29.4 phi=-3.4 dist=98.9m
+AI  bat pitch=2 err=-150ms clicks=3 -> GRD OUT  v0=20.8 theta=-16.9 phi=40.7 dist=2.9m
+YOU bat pitch=1 err=266ms clicks=17 -> STRIKE
+YOU bat pitch=2 err=-231ms clicks=4 -> STRIKE
+YOU bat pitch=1 err=66ms clicks=2 -> 2B HIT  v0=30.4 theta=24.4 phi=-18.2 dist=56.8m
+YOU bat pitch=1 err=-9ms clicks=4 -> HOMERUN!  v0=46.5 theta=27.0 phi=5.0 dist=98.4m
+YOU bat pitch=2 err=-176ms clicks=3 -> FOUL  v0=17.8 theta=-19.3 phi=48.9 dist=2.5m
+YOU bat pitch=1 err=109ms clicks=3 -> 1B HIT  v0=25.5 theta=30.7 phi=-26.7 dist=48.0m
+YOU bat pitch=1 err=25ms clicks=3 -> 2B HIT  v0=35.1 theta=15.5 phi=-7.6 dist=54.3m
+YOU bat pitch=2 err=-213ms clicks=2 -> STRIKE
+YOU bat pitch=1 err=129ms clicks=6 -> 2B HIT  v0=26.7 theta=45.7 phi=-35.7 dist=55.2m
+YOU bat pitch=2 err=-156ms clicks=1 -> GRD OUT  v0=20.1 theta=-13.9 phi=40.1 dist=3.4m
+YOU bat pitch=1 err=21ms clicks=3 -> 1B HIT  v0=35.6 theta=13.3 phi=-5.4 dist=50.2m
+YOU bat pitch=2 err=-195ms clicks=4 -> FOUL  v0=15.8 theta=-5.7 phi=51.0 dist=5.0m
+YOU bat pitch=2 err=-169ms clicks=2 -> FOUL  v0=18.6 theta=-20.0 phi=48.6 dist=2.5m
+YOU bat pitch=1 err=33ms clicks=1 -> 2B HIT  v0=34.2 theta=18.2 phi=-7.5 dist=57.6m
+YOU bat pitch=1 err=-102ms clicks=3 -> GRD OUT  v0=26.3 theta=-6.2 phi=29.6 dist=6.4m
+YOU bat pitch=2 err=-195ms clicks=3 -> FOUL  v0=15.6 theta=-18.5 phi=49.7 dist=2.5m
+YOU bat pitch=1 err=110ms clicks=3 -> 1B HIT  v0=25.4 theta=26.1 phi=-28.8 dist=44.3m
+YOU bat pitch=1 err=2ms clicks=2 -> 1B HIT  v0=37.8 theta=10.8 phi=-1.5 dist=48.0m
+YOU bat pitch=2 err=-155ms clicks=3 -> GRD OUT  v0=20.2 theta=-15.9 phi=40.2 dist=3.1m
+AI  bat pitch=2 err=-205ms clicks=4 -> STRIKE
+AI  bat pitch=2 err=-70ms clicks=3 -> GRD OUT  v0=29.9 theta=-0.3 phi=17.5 dist=12.7m
+AI  bat pitch=1 err=184ms clicks=5 -> FOUL  v0=17.6 theta=54.0 phi=-50.7 dist=26.7m
+AI  bat pitch=1 err=-32ms clicks=2 -> GRD OUT  v0=34.3 theta=5.8 phi=9.7 dist=28.7m
+AI  bat pitch=2 err=-229ms clicks=5 -> STRIKE
+AI  bat pitch=1 err=23ms clicks=3 -> 2B HIT  v0=35.4 theta=16.6 phi=-8.6 dist=57.1m
+AI  bat pitch=2 err=-54ms clicks=2 -> 1B HIT  v0=31.8 theta=-0.2 phi=14.6 dist=13.7m
+AI  bat pitch=2 err=29ms clicks=5 -> FLY OUT  v0=43.2 theta=25.1 phi=-8.8 dist=94.9m
