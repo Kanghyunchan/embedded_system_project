@@ -46,7 +46,7 @@ static inline Vector3 sim_to_rl(float x, float y, float z)
 }
 
 /* scene.c */
-float scene_anim_len(const struct hit *h);	/* 리플레이 포함 재생 시간(초) */
+float scene_anim_len(const struct hit *h);	/* 재생 시간(초) = 공이 잡힌(멈춘) 시각 + 1.5초 (홈런 리플레이는 12/10 범위에서 제외) */
 Vector3 ball_at(const struct hit *h, float t);	/* 궤적 보간 */
 Vector3 fielder_at(const struct hit *h, int i, float t);
 

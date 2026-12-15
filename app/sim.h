@@ -67,7 +67,7 @@ struct pt {
 	float t, x, y, z;	/* 10ms 간격 샘플 */
 };
 
-/* 소켓으로 그대로 보내므로 고정 크기 타입만 쓴다 (bb_stadium.h의 MSG_HIT) */
+/* 우편함(app/screen.c)에서 memcpy로 렌더 스레드에 넘긴다. 고정 크기 타입은 12/9 이전 소켓 방식(bb_stadium.h, 삭제)의 흔적 */
 struct hit {
 	int32_t r;		/* enum result: R_FOUL, R_HOMER, R_OUT_FLY ... */
 	float v0;		/* 타구 속도 m/s */
