@@ -1,8 +1,7 @@
 /*
  * demo.c - 렌더러 단독 개발용 가짜 타구 (./stadium --demo)
  *
- * B의 sim.c가 끝나기 전에도 C가 화면을 만들 수 있게, 공기저항 없는 포물선으로
- * struct hit를 대충 채운다. 판정용이 아니다. 진짜 타구는 ./stadium --fake (fake.c)로 본다.
+ * 공기저항 없는 포물선으로 struct hit를 채운다. 판정용이 아니고, 진짜 타구는 --fake.
  */
 #include <math.h>
 #include <string.h>

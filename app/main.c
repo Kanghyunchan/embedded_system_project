@@ -12,10 +12,10 @@
  *   코어 1: 게임 스레드 = 이 main(). 버튼·엔코더 read()에서 잠든다.
  *   코어 2: 렌더 스레드 = stadium/render.c의 render_run(). raylib은 InitWindow를 부른 스레드에서만 그린다.
  *   코어 3: 기대 타율 스레드 (stadium/montecarlo.c)
- *   둘 사이는 screen.c 우편함 (mutex + condvar). 예전의 소켓(link.c ↔ net.c)을 대신한다.
+ *   게임 ↔ 렌더는 screen.c 우편함 (mutex + condvar).
  *
  * 실행: ./baseball [-i 이닝수] [-v] [-n]
- *   -v : 매 투구 t0·t1·오차·클릭 수·타구 값을 터미널에 출력 (밸런스 조정용 로그)
+ *   -v : 매 투구 오차·클릭 수·타구 값 출력 (밸런스 조정용)
  *   -n : 화면 없이 (LCD·LED만). SCREEN=0으로 빌드하면 항상 화면 없음.
  * 종료: 화면에서 ESC, 또는 터미널에서 Ctrl+C
  */

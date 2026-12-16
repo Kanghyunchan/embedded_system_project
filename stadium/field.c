@@ -1,22 +1,14 @@
 /*
  * field.c - 구장과 수비수 (3D 기본 도형만)                   담당: C
  *
- * 구장 치수는 sim.h 상수를 그대로 쓴다 (펜스 85/100m, 높이 3m). 화면과 판정이 같은 구장이어야 한다.
- * 좌표는 sim 좌표로 생각하고 sim_to_rl()로 바꿔 그린다 (stadium.h).
+ * 구장 치수는 sim.h 상수를 그대로 쓴다 (펜스 85/100m, 높이 3m). 화면과 판정이 같은 구장이다.
+ * 좌표는 sim 좌표로 계산하고 sim_to_rl()로 바꿔 그린다 (stadium.h).
  *
- * 야구장 치수: 베이스 간 27.43m(90피트), 투수판은 홈에서 18.4m.
+ * 베이스 간 27.43m(90피트), 투수판은 홈에서 18.4m.
  *   홈 (0, 0), 1루 (19.4, 19.4), 2루 (0, 38.8), 3루 (-19.4, 19.4)
  *
- * 12/10 디테일 (판정과 무관한 장식, 전부 기본 도형): 잔디 깎은 줄무늬, 워닝 트랙, 파울 폴,
- * 외야 관중석 3단, 수비수 사람 모양(몸통·머리·글러브), 타석의 타자.
- * 추가 전후의 그리는 시간은 render.c 로그(draw_avg/draw_max)로 비교한다.
- *
- * 12/10 파이 측정: 디테일을 다 켜니 draw 1.6 → 33ms, 20fps로 떨어졌다.
- *   의심 1: DrawSphere 기본값은 16×16 분할 = 구 하나에 약 1,500 정점. 사람 10명 × 구 3개 = 약 46,000 정점/프레임
- *           (그 전 장면 전체가 수천 정점). raylib은 정점을 CPU에서 하나씩 버퍼에 쌓고, 버퍼가 차면 중간에
- *           GPU로 보내며 이전 프레임이 끝나길 기다릴 수 있다 → 구를 6×8 분할로 줄인다(약 300 정점).
- *   의심 2: 잔디 줄무늬를 납작한 상자(삼각형 12개)로 그림 → 평면(2개)으로.
- * 요소별 비용은 BB_DETAIL 환경 변수로 하나씩 꺼 보며 잰다 (아래 detail_on).
+ * 장식(판정과 무관): 잔디 줄무늬, 워닝 트랙, 파울 폴, 외야 관중석, 수비수·타자 모양.
+ * 성능: raylib 배치 한도(GLES2 정점 8192개)를 넘지 않게 구·원기둥은 GPU 모델로 그린다.
  */
 #include <math.h>
 #include <stddef.h>
@@ -43,7 +35,7 @@ static const Color TEAM_AI = { 220, 110, 20, 255 };		/* HUD의 AI(주황)와 같
 
 /*
  * BB_DETAIL: 디테일을 비트로 켜고 끈다 (기본 = 전부 켬). 성능 원인 찾기용.
- *   BB_DETAIL=0 ./stadium --fake    → 12/10 이전 화면
+ *   BB_DETAIL=0 ./stadium --fake    → 장식 전부 끔
  *   1 줄무늬  2 워닝 트랙  4 파울 폴  8 관중석  16 사람 디테일(머리·모자·글러브)  32 궤적 꼬리
  */
 #define D_STRIPES	1
@@ -65,7 +57,7 @@ int detail_on(int bit)
 	return (mask & bit) != 0;
 }
 
-#define SPHERE_RINGS	6	/* 기본 16×16 대신. 멀리서 보는 작은 구라 차이가 안 보인다 */
+#define SPHERE_RINGS	6	/* 기본 16×16보다 적게. 작은 구라 차이가 안 보인다 */
 #define SPHERE_SLICES	8
 
 #define TRACK_W		4.0f	/* 워닝 트랙 폭 (펜스 안쪽) */
@@ -164,7 +156,7 @@ static void draw_grass_stripes(void)
 	}
 }
 
-/* 워닝 트랙: 펜스 바로 안쪽 4m 흙 띠. 수비수가 "펜스가 가깝다"를 아는 곳 */
+/* 워닝 트랙: 펜스 안쪽 4m 흙 띠 */
 static void draw_warning_track(void)
 {
 	for (float phi = -SIM_FOUL_DEG; phi < SIM_FOUL_DEG - 0.01f; phi += FENCE_STEP) {
@@ -227,10 +219,8 @@ void field_draw(void)
 
 /* 사람 모양: 몸통 캡슐 + 머리 + 글러브. p = 발 위치(raylib) */
 /*
- * 구는 한 번만 만들어 GPU에 올려 두고(Model) 위치·크기·색만 바꿔 그린다.
- * DrawSphereEx는 부를 때마다 CPU에서 정점마다 sin/cos를 계산해 보내서,
- * 구 30개에 약 4ms가 들었다 (12/14 파이 측정: BB_DETAIL 255 → 239에서 draw_avg 10.5 → 6.5ms).
- * DrawModel은 이미 올라간 정점 버퍼를 그리라는 명령 하나라 CPU가 거의 안 든다.
+ * 구·원기둥은 한 번 만들어 GPU에 올려 두고(Model) 위치·크기·색만 바꿔 그린다.
+ * DrawSphereEx는 매번 CPU에서 정점을 계산해 배치에 쌓아서 느렸다.
  */
 static Model g_sphere, g_cyl;
 static int g_sphere_ok;
@@ -261,11 +251,11 @@ void field_sphere(Vector3 c, float r, Color col)
 
 static void person(Vector3 p, Color body, int glove)
 {
-	if (!detail_on(D_PEOPLE)) {	/* 12/10 이전 모양: 캡슐 하나 */
+	if (!detail_on(D_PEOPLE)) {	/* 단순 모양: 캡슐 하나 */
 		DrawCapsule((Vector3){ p.x, 0.4f, p.z }, (Vector3){ p.x, 1.4f, p.z }, 0.4f, 8, 4, body);
 		return;
 	}
-	if (g_sphere_ok) {	/* 몸통: 원기둥 + 둥근 어깨 (캡슐 1개 ≈ 정점 430개를 배치에서 뺀다) */
+	if (g_sphere_ok) {	/* 몸통: 원기둥 + 둥근 어깨 */
 		DrawModelEx(g_cyl, (Vector3){ p.x, 0.1f, p.z }, (Vector3){ 0, 1, 0 }, 0.0f,
 			    (Vector3){ 0.34f, 1.15f, 0.34f }, body);
 		field_sphere((Vector3){ p.x, 1.25f, p.z }, 0.34f, body);
@@ -290,6 +280,6 @@ void fielders_draw(const struct scene *sc, float t)
 	for (int i = 0; i < SIM_NFIELDERS; i++)
 		person(fielder_at(h, i, t), (h && i == h->fielder) ? GOLD : def, 1);
 
-	/* 우타자: 홈플레이트 3루 쪽(sim x 음수)에 선다. 타구가 나간 뒤에는 1루로 뛰는 대신 그대로 둔다 */
+	/* 우타자: 홈플레이트 3루 쪽(sim x 음수)에 선다 */
 	person(sim_to_rl(-1.1f, 0.3f, 0), bat, 0);
 }

@@ -6,8 +6,8 @@
  *
  * 프레임마다: 우편함 확인(screen_poll) → 장면 시간 진행 → 그리기.
  * 타구를 꺼내면 바로 재생 시간을 알리고(screen_anim_len), 재생이 끝나면 한 번 screen_anim_done.
- * 이 루프는 절대 기다리지 않는다: 우편함은 잠그고 복사만, 기대 타율은 다른 스레드(코어 3).
- * 1초마다 stderr에 fps와 최악 프레임 시간을 찍는다 (실험 3).
+ * 이 루프는 기다리지 않는다: 우편함은 복사만, 기대 타율은 다른 스레드(코어 3).
+ * 1초마다 stderr에 fps와 그리는 시간을 찍는다 (실험 3).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,14 +43,14 @@ static const char *hit_text(int32_t r)
 
 /*
  * 궤적 꼬리: 받은 궤적(10ms 간격 점) 중 지금까지 지나온 구간을 선으로 잇는다.
- * 물리를 다시 계산하지 않는다. 최대 800선이라 60fps에 부담이 없다.
+ * 물리를 다시 계산하지 않는다. 배치 한도를 아끼려고 20ms 간격으로 잇는다.
  * 공이 떨어진 뒤에는 착지 지점에 고리를 그려 "어디까지 갔는지"를 남긴다.
  */
 static void draw_trail(const struct hit *h, float t)
 {
 	Color c = { 255, 240, 120, 200 };
 
-	/* 20ms 간격(점 2개마다)으로: 선 하나 = 정점 2개, 배치 한도(GLES2 정점 8192개)를 아끼려고 */
+	/* 20ms 간격(점 2개마다): 배치 한도(GLES2 정점 8192개)를 아낀다 */
 	int prev = 0;
 
 	for (int i = 2; i < h->n && h->path[i].t <= t; i += 2) {
@@ -81,13 +81,13 @@ static void center_text(const char *s, int y, int size, Color c)
 static void draw_hud(const struct scene *sc, float t, float mc_avg, int mc_ok)
 {
 	/*
-	 * 점수·이닝·카운트·주자는 그리지 않는다: LCD·LED의 몫이다 (설계 문서 "보여주지 않을 것").
+	 * 점수·이닝·카운트·주자는 LCD·LED가 맡으므로 그리지 않는다.
 	 * 화면은 타구 정보만: 누가 치는지, 비거리, 타구 속도, 발사각, 결과 문구, 기대 타율.
 	 */
 	DrawText(sc->batter ? "AI AT BAT" : "YOU AT BAT", SCREEN_W - 230, 10, 28,
 		 sc->batter ? ORANGE : SKYBLUE);
 	if (sc->mode == SC_HIT && t >= sc->hit.hang_s) {
-		/* 결과 띠: 반투명 검은 바탕 위에 가운데 정렬. 잔디 초록 위에서도 글자가 읽히게 */
+		/* 결과 띠: 반투명 검은 바탕 위에 가운데 정렬 */
 		DrawRectangle(0, 48, SCREEN_W, 150, (Color){ 0, 0, 0, 110 });
 		center_text(hit_text(sc->hit.r), 60, sc->hit.r == R_HOMER ? 72 : 60,
 			    result_color(sc->hit.r));
@@ -103,7 +103,7 @@ static void draw_hud(const struct scene *sc, float t, float mc_avg, int mc_ok)
 	}
 }
 
-/* 우편함 이벤트 → 장면. 예전 net_poll()이 메시지마다 하던 일 */
+/* 우편함 이벤트 → 장면 */
 void scene_apply(struct scene *sc, const struct screen_event *ev, double now)
 {
 	sc->seq = ev->seq;
@@ -134,9 +134,8 @@ void scene_apply(struct scene *sc, const struct screen_event *ev, double now)
 
 /*
  * raylib DRM 모드는 InitWindow에서 터미널(stdin)의 ISIG를 꺼서 Ctrl+C가 시그널이 되지 않게 한다
- * (키 입력을 직접 읽으려고). 그러면 baseball을 Ctrl+C로 끌 수 없다 (2026-12-02 작업 일지 ⑥).
- * ISIG만 다시 켠다: Ctrl+C → SIGINT → 게임 스레드가 받아서 정리하고 끝낸다.
- * 나머지 설정(에코 끄기 등)은 raylib 것을 그대로 두고, CloseWindow가 원래대로 되돌린다.
+ * (키 입력을 직접 읽으려고). 그러면 Ctrl+C로 끌 수 없어서 ISIG만 다시 켠다.
+ * 나머지 설정은 raylib 그대로 두고, CloseWindow가 원래대로 되돌린다.
  */
 static void keep_ctrl_c(void)
 {
@@ -217,9 +216,8 @@ int render_run(int demo, long max_frames, const char *shot)
 		EndMode3D();
 		draw_hud(&sc, t, mc_avg, mc_ok);
 		/*
-		 * 그리는 시간 = 우편함 확인부터 그리기 명령을 다 낼 때까지. EndDrawing() 안의 모니터 대기(vsync)는 뺀다.
-		 * worst_frame은 대기까지 포함해서 항상 16.7ms라 여유가 안 보인다 → 이 값이 16.7ms보다 얼마나 작은지가 여유.
-		 * 한계: CPU가 명령을 만드는 시간이다. GPU가 실제로 그리는 시간은 따로(비동기)라 여기 안 잡힌다.
+		 * 그리는 시간 = 우편함 확인부터 그리기 명령까지 (EndDrawing의 vsync 대기는 뺀다).
+		 * 16.7ms에서 이 값을 뺀 것이 여유. GPU가 실제로 그리는 시간은 비동기라 안 잡힌다.
 		 */
 		draw_ms = (float)((GetTime() - now) * 1000.0);
 		draw_sum += draw_ms;

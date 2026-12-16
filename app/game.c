@@ -1,8 +1,7 @@
 /*
  * game.c - 게임 규칙                                        담당: B
  *
- * 확장판: 판정은 sim.c(물리 엔진)가 하고, 여기는 카운트·진루·점수만 맡는다.
- * 하드웨어를 모르므로 노트북에서 make test 로 확인한다.
+ * 판정은 sim.c가 하고, 여기는 카운트·진루·점수만 맡는다. 확인은 make test.
  */
 #include <string.h>
 #include "game.h"
