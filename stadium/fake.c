@@ -3,7 +3,7 @@
  *
  * baseball의 게임 스레드가 하는 일 중 화면에 닿는 부분만 따라 한다:
  * sim.c로 진짜 타구를 만들어 screen_hit/miss로 넣고, screen_wait_anim으로 재생 끝을 기다린다.
- * 동작하면 우편함(app/screen.c) 양쪽이 맞는다는 확인도 된다. 드라이버·Pi가 필요 없다.
+ * 드라이버·파이 없이 우편함(app/screen.c) 양쪽을 확인할 수 있다.
  */
 #include <pthread.h>
 #include <stdio.h>

@@ -20,11 +20,11 @@ static const Vector3 HOME_EYE = { 0.0f, 9.0f, 22.0f };	/* sim (0, -22, 9): 포�
 #define CHASE_BACK_M	18.0f	/* 공 뒤로 떨어지는 거리 */
 #define CHASE_UP_M	8.0f	/* 공보다 위 */
 #define TOP_UP_M	45.0f	/* 착지 시점 높이 */
-#define TOP_BACK_M	12.0f	/* 착지점에서 홈 쪽으로 비켜 둠 (정확히 수직이면 up 벡터와 겹쳐 화면이 깨짐) */
+#define TOP_BACK_M	12.0f	/* 착지점에서 홈 쪽으로 비켜 둠 (수직이면 up 벡터와 겹침) */
 #define K_TARGET	0.15f	/* 보는 곳은 빠르게 */
-#define K_POS		0.06f	/* 눈 위치는 느리게 → "먼저 쳐다보고 몸이 따라가는" 느낌 */
+#define K_POS		0.06f	/* 눈 위치는 느리게 따라간다 */
 
-/* 기본 시점이 보는 곳: 내야 너머. camera_init보다 먼저 정의해야 한다 (12/9 빌드 에러) */
+/* 기본 시점이 보는 곳: 내야 너머 (camera_init보다 먼저 정의) */
 static Vector3 home_target(void)
 {
 	return sim_to_rl(0, 45, 0);
@@ -41,8 +41,7 @@ void camera_init(Camera3D *cam)
 
 /*
  * 홈 → p 방향의 수평 단위 벡터 (높이 성분 0).
- * 막 맞은 직후에는 공이 홈 근처라 길이가 0에 가깝다 → 0으로 나누면 NaN이라 화면이 사라진다.
- * 1m 미만이면 중견수 방향(raylib -Z)을 쓴다.
+ * 막 맞은 직후에는 길이가 0에 가까워 NaN이 나올 수 있어서, 1m 미만이면 중견수 방향(-Z)을 쓴다.
  */
 static Vector3 flat_dir_from_home(Vector3 p)
 {

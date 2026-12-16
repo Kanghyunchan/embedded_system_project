@@ -7,8 +7,7 @@
  *   poll()  : 큐가 비어 있지 않으면 POLLIN
  *   ioctl() : BTN_FLUSH - 쌓인 입력 버리기
  *
- * 동작: hrtimer 1ms 주기로 GPLEV를 읽어 디바운스(5ms 유지)하고,
- *       눌림(0→1) 이벤트를 kfifo에 넣는다.
+ * 1ms hrtimer로 GPLEV를 읽어 5ms 디바운스하고, 눌림(0→1)만 kfifo에 넣는다.
  */
 #include <linux/module.h>
 #include <linux/atomic.h>
@@ -56,10 +55,7 @@ static struct hrtimer tmr;
 
 static enum hrtimer_restart btn_tick(struct hrtimer *t)
 {
-	/*
-	 * 디바운스: 새 값이 DEBOUNCE_MS번(=ms) 연속 유지돼야 상태를 바꾼다.
-	 * 콜백은 hardirq 문맥(인터럽트 꺼짐)이라 irqsave 없이 spin_lock으로 충분하다.
-	 */
+	/* 새 값이 DEBOUNCE_MS번 연속이면 상태를 바꾼다. hardirq 문맥이라 spin_lock으로 충분 */
 	int i, raw;
 
 	for (i = 0; i < 2; i++) {
@@ -137,11 +133,8 @@ static long btn_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 }
 
 /*
- * 단독 열기 (실습 7주차 led.c와 같은 방식)
- * 한 번에 한 프로그램만 연다. 게임(baseball)이 열고 있는데 테스트 프로그램을 또 실행하면
- * open()이 -EBUSY로 실패한다 → 두 프로그램이 같은 장치를 동시에 쓰며 섞이는 일이 없다.
- * atomic_cmpxchg: "값이 NOT_USED면 EXCLUSIVE_OPEN으로 바꾸고 이전 값을 돌려준다"를 한 번에(원자적으로) 한다.
- * 읽고-비교하고-쓰기가 쪼개지면 두 프로그램이 동시에 열 때 둘 다 통과할 수 있다.
+ * 단독 열기: 한 번에 한 프로그램만 연다 (이미 열려 있으면 -EBUSY).
+ * 확인과 변경을 atomic_cmpxchg 한 번에 해서 동시에 열어도 둘 다 통과하지 못한다.
  */
 enum {
 	CDEV_NOT_USED = 0,
@@ -154,14 +147,14 @@ static int btn_open(struct inode *inode, struct file *file)
 {
 	if (atomic_cmpxchg(&already_open, CDEV_NOT_USED, CDEV_EXCLUSIVE_OPEN))
 		return -EBUSY;
-	/* 쓰는 동안 rmmod 방지 (fops.owner = THIS_MODULE도 같은 일을 한다. 실습과 같이 명시) */
+	/* 열려 있는 동안 rmmod 방지 */
 	try_module_get(THIS_MODULE);
 	return 0;
 }
 
 static int btn_release(struct inode *inode, struct file *file)
 {
-	atomic_set(&already_open, CDEV_NOT_USED);	/* 다음 사용자가 열 수 있게 */
+	atomic_set(&already_open, CDEV_NOT_USED);
 	module_put(THIS_MODULE);
 	return 0;
 }
@@ -209,8 +202,7 @@ static int __init bb_button_init(void)
 	}
 
 	BB_HRTIMER_INIT(&tmr, btn_tick);
-	/* PINNED: insmod를 실행한 코어(scripts/load.sh가 코어 0으로 고정)에 붙는다.
-	 * 타이머는 여기서만 시작한다. read/ioctl에서 다시 걸면 호출한 코어로 옮겨 간다. */
+	/* PINNED: insmod한 코어(load.sh에서 코어 0)에 고정. 다른 곳에서 다시 시작하지 않는다 */
 	hrtimer_start(&tmr, ns_to_ktime(SAMPLE_NS), HRTIMER_MODE_REL_PINNED);
 
 	pr_info(DEV_NAME ": loaded (GPIO %d, %d)\n", PIN_BTN_FAST, PIN_BTN_CURVE);

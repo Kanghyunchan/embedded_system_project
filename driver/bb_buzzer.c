@@ -7,14 +7,11 @@
  *   ioctl() : BUZ_GET_T0 - 마지막 투구 신호가 켜진 시각(ns, ktime_get_ns)
  *             BUZ_STOP   - 재생 중단
  *
- * t0는 판정의 기준이다. 응용이 아니라 이 드라이버가 GPIO를 켜는
- * 바로 다음 줄에서 찍어야 스케줄링 지연이 판정에 섞이지 않는다.
+ * t0(판정 기준)는 GPIO를 켠 바로 다음 줄에서 찍는다. 응용에서 찍으면 스케줄링 지연이 섞인다.
  *
- * [확장판 구조] 타이머는 init에서 한 번만, 코어 0에 고정(PINNED)해서 시작하고
- * 1ms마다 계속 돈다. write()는 타이머를 건드리지 않는다.
- *   - write()가 hrtimer_start()를 부르면 그 호출은 baseball(코어 1)에서 오므로
- *     콜백도 코어 1로 옮겨 간다. 그래서 write()는 첫 칸만 켜고 상태만 바꾼다.
- *   - 콜백은 남은 ms(remain)를 1씩 줄이다가 0이 되면 다음 칸으로 넘어간다.
+ * 타이머는 init에서 코어 0에 고정해 한 번만 시작하고 1ms마다 계속 돈다.
+ * write()에서 hrtimer_start()를 부르면 콜백이 호출한 코어(1)로 옮겨 가므로,
+ * write()는 첫 칸만 켜고 나머지는 콜백이 remain을 줄여 가며 넘긴다.
  */
 #include <linux/module.h>
 #include <linux/atomic.h>
@@ -60,11 +57,7 @@ static u64 t0_ns;		/* 마지막 투구 신호 켜진 시각 */
 
 static enum hrtimer_restart buz_tick(struct hrtimer *t)
 {
-	/*
-	 * 패턴 재생. 콜백은 hardirq 문맥(인터럽트 꺼짐)에서 불리므로
-	 * irqsave 없이 spin_lock만으로 write()/ioctl()과 배타가 된다.
-	 * 재생할 것이 없어도, 재생이 끝나도 타이머는 멈추지 않는다.
-	 */
+	/* 패턴 재생. hardirq 문맥이라 spin_lock으로 충분. 재생이 없어도 타이머는 계속 돈다 */
 	spin_lock(&lock);
 	if (cur_pat >= 0 && --remain <= 0) {
 		cur_step++;
@@ -98,10 +91,8 @@ static ssize_t buz_write(struct file *f, const char __user *buf, size_t len, lof
 		return -EINVAL;
 
 	/*
-	 * 재생 시작 - 타이머는 건드리지 않는다 (hrtimer_start/cancel 금지).
-	 * 첫 칸만 여기서 켜고, 이후 칸은 1ms 콜백이 넘긴다.
-	 * 인터럽트를 막은 채로 켜고 찍으므로 두 줄 사이에 끼어드는 것이 없다.
-	 * 재생 중에 새 패턴이 오면 그냥 덮어쓴다.
+	 * 타이머는 건드리지 않고 첫 칸만 켠다. 인터럽트를 막은 채 켜고 t0를 찍어
+	 * 두 줄 사이에 끼어드는 일이 없다. 재생 중 새 패턴은 덮어쓴다.
 	 */
 	spin_lock_irqsave(&lock, flags);
 	cur_pat = p;
@@ -140,11 +131,8 @@ static long buz_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 }
 
 /*
- * 단독 열기 (실습 7주차 led.c와 같은 방식)
- * 한 번에 한 프로그램만 연다. 게임(baseball)이 열고 있는데 테스트 프로그램을 또 실행하면
- * open()이 -EBUSY로 실패한다 → 두 프로그램이 같은 장치를 동시에 쓰며 섞이는 일이 없다.
- * atomic_cmpxchg: "값이 NOT_USED면 EXCLUSIVE_OPEN으로 바꾸고 이전 값을 돌려준다"를 한 번에(원자적으로) 한다.
- * 읽고-비교하고-쓰기가 쪼개지면 두 프로그램이 동시에 열 때 둘 다 통과할 수 있다.
+ * 단독 열기: 한 번에 한 프로그램만 연다 (이미 열려 있으면 -EBUSY).
+ * 확인과 변경을 atomic_cmpxchg 한 번에 해서 동시에 열어도 둘 다 통과하지 못한다.
  */
 enum {
 	CDEV_NOT_USED = 0,
@@ -157,14 +145,14 @@ static int buz_open(struct inode *inode, struct file *file)
 {
 	if (atomic_cmpxchg(&already_open, CDEV_NOT_USED, CDEV_EXCLUSIVE_OPEN))
 		return -EBUSY;
-	/* 쓰는 동안 rmmod 방지 (fops.owner = THIS_MODULE도 같은 일을 한다. 실습과 같이 명시) */
+	/* 열려 있는 동안 rmmod 방지 */
 	try_module_get(THIS_MODULE);
 	return 0;
 }
 
 static int buz_release(struct inode *inode, struct file *file)
 {
-	atomic_set(&already_open, CDEV_NOT_USED);	/* 다음 사용자가 열 수 있게 */
+	atomic_set(&already_open, CDEV_NOT_USED);
 	module_put(THIS_MODULE);
 	return 0;
 }
@@ -208,7 +196,7 @@ static int __init bb_buzzer_init(void)
 		goto err_class;
 	}
 
-	/* PINNED: insmod를 실행한 코어(scripts/load.sh가 코어 0으로 고정)에 붙는다 */
+	/* PINNED: insmod한 코어(load.sh에서 코어 0)에 고정 */
 	hrtimer_start(&tmr, ns_to_ktime(TICK_NS), HRTIMER_MODE_REL_PINNED);
 
 	pr_info(DEV_NAME ": loaded (GPIO %d)\n", PIN_BUZZER);

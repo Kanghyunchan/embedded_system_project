@@ -6,16 +6,13 @@
  *   read()  : struct enc_swing (READY가 될 때까지 블로킹)
  *   poll()  : READY면 POLLIN. 응용은 poll(fd, 1, 1350)으로 루킹 스트라이크를 판정
  *   ioctl() : ENC_FLUSH - IDLE로 되돌리고 쌓인 펄스 버리기
+ *             ENC_GET_STATS / ENC_RESET_STATS - 타이머 간격 통계 (실험 2)
  *
- *           ENC_GET_STATS / ENC_RESET_STATS - 타이머 호출 간격 통계 (실험 2)
+ * 0.5ms hrtimer로 A/B를 읽어 쿼드러처 디코딩한다.
+ *   IDLE --첫 유효 전이--> CAPTURE --150ms--> READY --read/FLUSH--> IDLE
  *
- * 동작: hrtimer 0.5ms 주기로 A/B를 읽어 쿼드러처 디코딩.
- *       IDLE --첫 유효 전이--> CAPTURE --150ms 후--> READY --read/FLUSH--> IDLE
- *
- * 테스트 모드 (실험 1): sudo insmod bb_encoder.ko test_pin=16
- *   GPIO 16(부저 핀과 1kΩ으로 연결)의 상승 엣지를 같은 타이머로 감지해
- *   t_first에 찍고, 150ms 창 없이 바로 READY로 만든다(clicks = 0).
- *   응용은 평소처럼 poll/read 하면 된다. 핀 모드는 init에서만 설정한다.
+ * 실험 1 테스트 모드 (insmod bb_encoder.ko test_pin=16):
+ *   GPIO 16(부저 핀과 1kΩ 연결)의 상승 엣지를 t_first로 찍고 바로 READY (clicks = 0).
  */
 #include <linux/module.h>
 #include <linux/atomic.h>
@@ -90,10 +87,7 @@ static enum hrtimer_restart enc_tick(struct hrtimer *t)
 	u64 now = ktime_get_ns();
 	int wake = 0;
 
-	/*
-	 * 콜백은 hardirq 문맥(인터럽트 꺼짐)이므로 irqsave 없이 spin_lock으로 충분.
-	 * wake_up_interruptible()은 락을 푼 뒤 호출한다.
-	 */
+	/* hardirq 문맥이라 spin_lock으로 충분. wake_up은 락을 푼 뒤에 */
 	spin_lock(&lock);
 
 	/* 실험 2: 0.5ms 타이머 호출 간격 통계 */
@@ -156,13 +150,13 @@ static enum hrtimer_restart enc_tick(struct hrtimer *t)
 					WRITE_ONCE(e.st, ENC_READY);
 					wake = 1;
 				} else {
-					/* 1전이 바운스만 튄 경우는 스윙으로 치지 않고 복귀 */
+					/* 바운스 한 번뿐이면 스윙 아님 */
 					WRITE_ONCE(e.st, ENC_IDLE);
 				}
 			}
 			break;
 		case ENC_READY:
-			/* 한 투구에 스윙 하나: read()/ENC_FLUSH 전까지 무시 (e.prev만 최신 유지) */
+			/* 한 투구에 스윙 하나: read/FLUSH 전까지 무시 */
 			break;
 		}
 	}
@@ -255,11 +249,8 @@ static long enc_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 }
 
 /*
- * 단독 열기 (실습 7주차 led.c와 같은 방식)
- * 한 번에 한 프로그램만 연다. 게임(baseball)이 열고 있는데 테스트 프로그램을 또 실행하면
- * open()이 -EBUSY로 실패한다 → 두 프로그램이 같은 장치를 동시에 쓰며 섞이는 일이 없다.
- * atomic_cmpxchg: "값이 NOT_USED면 EXCLUSIVE_OPEN으로 바꾸고 이전 값을 돌려준다"를 한 번에(원자적으로) 한다.
- * 읽고-비교하고-쓰기가 쪼개지면 두 프로그램이 동시에 열 때 둘 다 통과할 수 있다.
+ * 단독 열기: 한 번에 한 프로그램만 연다 (이미 열려 있으면 -EBUSY).
+ * 확인과 변경을 atomic_cmpxchg 한 번에 해서 동시에 열어도 둘 다 통과하지 못한다.
  */
 enum {
 	CDEV_NOT_USED = 0,
@@ -272,14 +263,14 @@ static int enc_open(struct inode *inode, struct file *file)
 {
 	if (atomic_cmpxchg(&already_open, CDEV_NOT_USED, CDEV_EXCLUSIVE_OPEN))
 		return -EBUSY;
-	/* 쓰는 동안 rmmod 방지 (fops.owner = THIS_MODULE도 같은 일을 한다. 실습과 같이 명시) */
+	/* 열려 있는 동안 rmmod 방지 */
 	try_module_get(THIS_MODULE);
 	return 0;
 }
 
 static int enc_release(struct inode *inode, struct file *file)
 {
-	atomic_set(&already_open, CDEV_NOT_USED);	/* 다음 사용자가 열 수 있게 */
+	atomic_set(&already_open, CDEV_NOT_USED);
 	module_put(THIS_MODULE);
 	return 0;
 }
@@ -311,7 +302,7 @@ static int __init bb_encoder_init(void)
 	e.st = ENC_IDLE;
 	stats.min_ns = U64_MAX;
 	if (test_pin >= 0) {
-		/* 런타임에 핀 모드를 바꾸지 않는다: GPFSEL은 여러 모듈이 같이 쓰는 레지스터 */
+		/* GPFSEL은 여러 모듈이 같이 쓰므로 init에서만 바꾼다 */
 		bb_fsel(base, test_pin, BB_IN);
 		bb_pull(base, test_pin, BB_PULL_DOWN);
 		test_prev = bb_lev(base, test_pin);
@@ -337,8 +328,7 @@ static int __init bb_encoder_init(void)
 	}
 
 	BB_HRTIMER_INIT(&tmr, enc_tick);
-	/* PINNED: insmod를 실행한 코어(scripts/load.sh가 코어 0으로 고정)에 붙는다.
-	 * 타이머는 여기서만 시작한다. ioctl(ENC_FLUSH)에서 다시 걸면 코어 1로 옮겨 간다. */
+	/* PINNED: insmod한 코어(load.sh에서 코어 0)에 고정. 다른 곳에서 다시 시작하지 않는다 */
 	hrtimer_start(&tmr, ns_to_ktime(SAMPLE_NS), HRTIMER_MODE_REL_PINNED);
 
 	pr_info(DEV_NAME ": loaded (CLK %d, DT %d)\n", PIN_ENC_CLK, PIN_ENC_DT);

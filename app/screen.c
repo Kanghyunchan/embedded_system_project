@@ -2,16 +2,12 @@
  * screen.c - 게임 스레드 ↔ 렌더 스레드 우편함                 담당: A
  *
  * 공유 데이터는 아래 box 하나. 모든 접근은 mu를 잡고 한다.
- *   - 게임 → 렌더: ev에 덮어쓰고 ev_new = 1. 렌더가 못 꺼낸 이전 이벤트는 버려진다
- *     (READY 직후 HIT이 오면 HIT만 보여주면 된다. 화면은 "가장 최근 상태"만 필요).
+ *   - 게임 → 렌더: ev에 덮어쓰고 ev_new = 1. 화면은 최신 상태만 필요해서 이전 것은 버린다.
  *   - 렌더 → 게임: anim_seq/anim_ms, done_seq를 쓰고 pthread_cond_broadcast.
  *
- * 왜 spinlock이 아니라 mutex인가: 드라이버의 hrtimer 콜백은 잠들 수 없어서 spinlock을 썼다.
- * 유저 스레드는 잠들어도 되고, 게임 스레드는 재생이 끝날 때까지 잠들어야 하므로 mutex + condvar.
- * 렌더 스레드는 잠그고 13KB를 복사한 뒤 바로 놓는다 (수 µs) → 프레임이 밀리지 않는다.
- *
- * condvar 시계를 CLOCK_MONOTONIC으로 바꾼다: 기본(CLOCK_REALTIME)은 NTP가 시각을 고치면
- * timedwait가 너무 일찍/늦게 깬다. 드라이버의 ktime_get_ns()와 같은 시계를 쓰는 이유와 같다.
+ * 게임 스레드는 재생이 끝날 때까지 잠들어야 하므로 mutex + condvar를 쓴다.
+ * 렌더 스레드는 잠그고 복사만 한 뒤 바로 놓는다 (수 µs).
+ * condvar 시계는 CLOCK_MONOTONIC (CLOCK_REALTIME은 NTP 보정에 따라 일찍/늦게 깰 수 있다).
  */
 #include <errno.h>
 #include <pthread.h>

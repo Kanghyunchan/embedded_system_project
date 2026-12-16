@@ -6,7 +6,7 @@
  *   write() : "1줄\n2줄" (각 최대 16자). \n이 없으면 1줄만 바꾼다
  *   ioctl() : LCD_CLEAR
  *
- * 명령마다 기다려야 해서 잠들 수 있는 프로세스 문맥(init, write)에서만 동작한다.
+ * 명령마다 기다려야 하므로 프로세스 문맥(init, write)에서만 쓴다.
  */
 #include <linux/module.h>
 #include <linux/atomic.h>
@@ -24,7 +24,7 @@
 #include "bb_compat.h"
 
 #define DEV_NAME	"bb_lcd"
-#define WBUF		128	/* 입력 전체를 받은 뒤 줄마다 16자로 자른다 (34로 두면 1줄이 길 때 2줄이 잘림) */
+#define WBUF		128	/* 전체를 받은 뒤 줄마다 16자로 자른다 */
 
 static void __iomem *base;
 static dev_t devno;
@@ -39,10 +39,8 @@ static const int lcd_pins[] = {
 };
 
 /*
- * D4~D7에 4비트를 놓고 E 펄스.
- * LCD는 E가 HIGH → LOW로 떨어지는 순간 데이터 핀을 읽는다.
- * 명령 대부분은 실행에 37us가 걸리므로 펄스 뒤 50us 기다린다 (RW를 GND에 묶어서
- * busy 플래그를 읽을 수 없으니, 데이터시트의 최대 실행 시간만큼 기다리는 방식).
+ * D4~D7에 4비트를 놓고 E 펄스 (LCD는 E 하강 엣지에서 읽는다).
+ * RW가 GND라 busy 플래그를 못 읽으므로 실행 시간(37us)보다 넉넉히 50us 기다린다.
  */
 static void lcd_nibble(u8 v)
 {
@@ -78,10 +76,9 @@ static void lcd_data(u8 ch)
 }
 
 /*
- * HD44780 4비트 초기화 (데이터시트 "Initializing by Instruction")
- * 전원이 켜진 직후 LCD는 8비트 모드인지 4비트 모드인지 알 수 없다.
- * 그래서 "8비트로 설정(0x3)"을 세 번 보내 어느 상태에서든 8비트로 맞춘 뒤,
- * 0x2를 보내 4비트로 바꾼다. 이 네 번은 니블 하나씩만 보낸다.
+ * 4비트 초기화 (데이터시트 Initializing by Instruction)
+ * 전원 직후 모드를 모르니 0x3을 세 번 보내 8비트로 맞추고 0x2로 4비트 전환.
+ * 이 네 번은 니블 하나씩만 보낸다.
  */
 static void lcd_hw_init(void)
 {
@@ -94,7 +91,7 @@ static void lcd_hw_init(void)
 	lcd_nibble(0x3);
 	udelay(150);			/* 100us 이상 */
 	lcd_nibble(0x3);
-	lcd_nibble(0x2);		/* 여기서부터 4비트 모드: 바이트를 니블 두 번으로 */
+	lcd_nibble(0x2);		/* 여기부터 4비트 모드 */
 
 	lcd_cmd(0x28);			/* 기능 설정: 4비트, 2줄, 5x8 글꼴 */
 	lcd_cmd(0x08);			/* 화면 끄기 */
@@ -167,11 +164,8 @@ static long lcd_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 }
 
 /*
- * 단독 열기 (실습 7주차 led.c와 같은 방식)
- * 한 번에 한 프로그램만 연다. 게임(baseball)이 열고 있는데 테스트 프로그램을 또 실행하면
- * open()이 -EBUSY로 실패한다 → 두 프로그램이 같은 장치를 동시에 쓰며 섞이는 일이 없다.
- * atomic_cmpxchg: "값이 NOT_USED면 EXCLUSIVE_OPEN으로 바꾸고 이전 값을 돌려준다"를 한 번에(원자적으로) 한다.
- * 읽고-비교하고-쓰기가 쪼개지면 두 프로그램이 동시에 열 때 둘 다 통과할 수 있다.
+ * 단독 열기: 한 번에 한 프로그램만 연다 (이미 열려 있으면 -EBUSY).
+ * 확인과 변경을 atomic_cmpxchg 한 번에 해서 동시에 열어도 둘 다 통과하지 못한다.
  */
 enum {
 	CDEV_NOT_USED = 0,
@@ -184,14 +178,14 @@ static int lcd_open(struct inode *inode, struct file *file)
 {
 	if (atomic_cmpxchg(&already_open, CDEV_NOT_USED, CDEV_EXCLUSIVE_OPEN))
 		return -EBUSY;
-	/* 쓰는 동안 rmmod 방지 (fops.owner = THIS_MODULE도 같은 일을 한다. 실습과 같이 명시) */
+	/* 열려 있는 동안 rmmod 방지 */
 	try_module_get(THIS_MODULE);
 	return 0;
 }
 
 static int lcd_release(struct inode *inode, struct file *file)
 {
-	atomic_set(&already_open, CDEV_NOT_USED);	/* 다음 사용자가 열 수 있게 */
+	atomic_set(&already_open, CDEV_NOT_USED);
 	module_put(THIS_MODULE);
 	return 0;
 }

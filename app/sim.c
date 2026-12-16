@@ -5,7 +5,7 @@
  * sim_swing()이 이 순서를 엮는다.
  * 결과 확인: cd app && make sim   (오차별 결과 표 + 기본 검사)
  *
- * 규칙: 물리 계산은 여기 한 곳에서만 한다. 렌더러는 out->path를 재생만 한다.
+ * 물리 계산은 여기서만 하고, 렌더러는 out->path를 재생만 한다.
  */
 #include <math.h>
 #include <stdlib.h>

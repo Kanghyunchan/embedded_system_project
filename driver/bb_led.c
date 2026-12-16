@@ -6,7 +6,7 @@
  *   write() : 비트마스크 1바이트 (BB_LED_* 참고)
  *   read()  : 마지막으로 내보낸 값 (디버그용)
  *
- * 타이머 없음. 프로세스 문맥에서만 불리므로 mutex로 보호한다.
+ * 프로세스 문맥(write)에서만 불리므로 mutex로 보호한다.
  */
 #include <linux/module.h>
 #include <linux/atomic.h>
@@ -33,12 +33,9 @@ static DEFINE_MUTEX(mtx);
 static u8 cur;
 
 /*
- * 8비트를 MSB부터 밀어 넣고 래치한다.
- *  - SH_CP 상승 엣지마다 DS 값이 시프트 레지스터에 한 칸씩 들어간다 (8번 = 8비트).
- *  - 그동안 출력(Q0~Q7)은 바뀌지 않는다. ST_CP 상승 엣지에서 8개가 한꺼번에 바뀐다(래치).
- *    그래서 밀어 넣는 중간 상태가 LED에 깜빡이며 보이지 않는다.
- *  - MSB(bit7)를 먼저 넣으면 8번 민 뒤 bit7이 맨 끝 Q7, bit0이 Q0에 온다.
- *  - 74HC595는 수 MHz까지 받으므로 1us 펄스면 충분히 여유 있다.
+ * MSB부터 8비트를 밀어 넣고(SH_CP) 마지막에 래치(ST_CP)한다.
+ * 래치 전까지 Q0~Q7은 그대로라 중간 상태가 LED에 보이지 않는다.
+ * MSB를 먼저 넣어야 bit7 → Q7, bit0 → Q0이 된다.
  */
 static void shift_out(u8 v)
 {
@@ -87,11 +84,8 @@ static ssize_t led_read(struct file *f, char __user *buf, size_t len, loff_t *of
 }
 
 /*
- * 단독 열기 (실습 7주차 led.c와 같은 방식)
- * 한 번에 한 프로그램만 연다. 게임(baseball)이 열고 있는데 테스트 프로그램을 또 실행하면
- * open()이 -EBUSY로 실패한다 → 두 프로그램이 같은 장치를 동시에 쓰며 섞이는 일이 없다.
- * atomic_cmpxchg: "값이 NOT_USED면 EXCLUSIVE_OPEN으로 바꾸고 이전 값을 돌려준다"를 한 번에(원자적으로) 한다.
- * 읽고-비교하고-쓰기가 쪼개지면 두 프로그램이 동시에 열 때 둘 다 통과할 수 있다.
+ * 단독 열기: 한 번에 한 프로그램만 연다 (이미 열려 있으면 -EBUSY).
+ * 확인과 변경을 atomic_cmpxchg 한 번에 해서 동시에 열어도 둘 다 통과하지 못한다.
  */
 enum {
 	CDEV_NOT_USED = 0,
@@ -104,14 +98,14 @@ static int led_open(struct inode *inode, struct file *file)
 {
 	if (atomic_cmpxchg(&already_open, CDEV_NOT_USED, CDEV_EXCLUSIVE_OPEN))
 		return -EBUSY;
-	/* 쓰는 동안 rmmod 방지 (fops.owner = THIS_MODULE도 같은 일을 한다. 실습과 같이 명시) */
+	/* 열려 있는 동안 rmmod 방지 */
 	try_module_get(THIS_MODULE);
 	return 0;
 }
 
 static int led_release(struct inode *inode, struct file *file)
 {
-	atomic_set(&already_open, CDEV_NOT_USED);	/* 다음 사용자가 열 수 있게 */
+	atomic_set(&already_open, CDEV_NOT_USED);
 	module_put(THIS_MODULE);
 	return 0;
 }

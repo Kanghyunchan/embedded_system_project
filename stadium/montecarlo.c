@@ -1,16 +1,14 @@
 /*
  * montecarlo.c - 기대 타율 (같은 스윙을 seed만 바꿔 1만 번)      담당: C
  *
- * "이번 타구가 운이었나 실력이었나": 같은 (구종, 오차, 클릭 수)로 잡음 seed만 바꿔
- * MC_N번 다시 시뮬레이션해서 안타가 된 비율을 화면에 띄운다.
+ * 같은 (구종, 오차, 클릭 수)로 잡음 seed만 바꿔 MC_N번 다시 시뮬레이션해서
+ * 안타 비율을 화면에 띄운다.
  *
- * 게임 중: 작업 스레드 1개를 코어 3에 고정한다 (코어 0 커널, 1 게임, 2 렌더링).
- *          렌더 루프는 mc_request()로 일을 맡기고 mc_result()로 결과만 가져간다. 절대 기다리지 않는다.
- * 실험 4:  ./stadium --bench → 스레드 1·2·3개(코어 1~3에 하나씩 고정)로 초당 시뮬레이션 수와 가속비.
- *          화면 없이 돈다. 게임과 동시에 돌리지 않는다.
+ * 게임 중: 작업 스레드 1개를 코어 3에 고정. 렌더 루프는 mc_request()로 맡기고
+ *          mc_result()로 결과만 가져간다 (기다리지 않는다).
+ * 실험 4:  ./stadium --bench → 스레드 1·2·3개(코어 1~3)의 처리량과 가속비. 화면 없이 돈다.
  *
- * 스레드 안전: sim_swing()은 난수 상태를 지역 변수로 쓰고(seed 인자), 결과는 호출한 쪽의
- * struct hit에 쓴다. 전역 상태가 없어서 여러 스레드가 동시에 불러도 섞이지 않는다 (B, PR #5).
+ * sim_swing()은 전역 상태가 없어서(seed 인자, 결과는 호출한 쪽에) 여러 스레드가 동시에 불러도 된다.
  */
 #define _GNU_SOURCE
 #include <pthread.h>
@@ -60,7 +58,7 @@ static void *worker(void *arg)
 		uint32_t clicks;
 		int hits = 0, n, aborted = 0;
 
-		/* 1. 요청이 올 때까지 잠든다 (CPU를 쓰지 않음). 깨면 요청을 복사하고 바로 락을 푼다 */
+		/* 1. 요청이 올 때까지 잠든다. 깨면 복사하고 바로 락을 푼다 */
 		pthread_mutex_lock(&mu);
 		while (!q.pending)
 			pthread_cond_wait(&cv, &mu);
@@ -70,12 +68,12 @@ static void *worker(void *arg)
 		q.pending = 0;
 		pthread_mutex_unlock(&mu);
 
-		/* 2. 계산은 락 밖에서. 락을 잡고 계산하면 렌더 루프의 mc_result()가 기다려 화면이 끊긴다 */
+		/* 2. 계산은 락 밖에서 (렌더 루프가 mc_result에서 기다리지 않게) */
 		for (n = 1; n <= MC_N; n++) {
 			sim_swing((enum pitch)pitch, err, clicks, (unsigned)n, &h);
 			hits += is_hit(h.r);
 
-			/* 계산 중에 다음 타구가 오면 지난 타구의 결과는 필요 없다 → 그만두고 새 요청부터 */
+			/* 새 타구가 오면 지금 계산은 버리고 새 요청부터 */
 			if (n % MC_CHECK == 0) {
 				pthread_mutex_lock(&mu);
 				aborted = q.pending;

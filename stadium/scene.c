@@ -16,7 +16,7 @@ float scene_anim_len(const struct hit *h)
 		end = h->catch_t;
 	/*
 	 * 이 값이 screen_anim_len()으로 게임 스레드에 가므로 실제 재생 시간과 반드시 같아야 한다.
-	 * 짧게 알리면 게임이 다음 투구로 넘어가 재생이 잘린다. (홈런 리플레이는 12/10 범위에서 뺐다)
+	 * 짧게 알리면 게임이 다음 투구로 넘어가 재생이 잘린다.
 	 */
 	return end + AFTER_S;
 }
@@ -51,7 +51,7 @@ Vector3 fielder_at(const struct hit *h, int i, float t)
 	struct sim_xy p = sim_fielders[i];
 
 	if (h && i == h->fielder) {
-		/* 물리 모델과 같은 속도로: 반응 0.3초 뒤 7m/s로 catch 지점까지 */
+		/* 물리 모델과 같게: 반응 0.3초 뒤 SIM_RUN_MPS로 catch 지점까지 */
 		float dx = h->catch_x - p.x, dy = h->catch_y - p.y;
 		float d = sqrtf(dx * dx + dy * dy);
 		float run = (t - SIM_REACT_S) * SIM_RUN_MPS;
